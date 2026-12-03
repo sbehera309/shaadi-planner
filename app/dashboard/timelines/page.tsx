@@ -3,6 +3,11 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { useWedding } from '@/lib/store';
 import { TimelineSegment, TimelineSegmentCategory, WeddingEvent } from '@/lib/types';
+import { Modal } from '@/components/Modal';
+import {
+  buildTimelineIcsContent,
+  downloadTimelineIcs,
+} from '@/lib/timelineCalendarIcs';
 import {
   TIMELINE_CATEGORY_META,
   TimelinePresetItem,
@@ -33,10 +38,14 @@ import {
   ListOrdered,
   X,
   GitBranch,
+  CalendarPlus,
+  Share2,
+  Download,
+  Bell,
 } from 'lucide-react';
 
 export default function EventTimelinesPage() {
-  const { events, updateEvent, isReadOnly } = useWedding();
+  const { wedding, events, updateEvent, isReadOnly } = useWedding();
 
   // Sort ceremonies chronologically
   const sortedEvents = useMemo(() => {
@@ -85,6 +94,13 @@ export default function EventTimelinesPage() {
   const [customSong, setCustomSong] = useState('');
   const [customLead, setCustomLead] = useState('');
   const [copiedTimeline, setCopiedTimeline] = useState(false);
+
+  // Share to Apple Calendar (.ics) modal state
+  const [isCalendarModalOpen, setIsCalendarModalOpen] = useState(false);
+  const [calendarScope, setCalendarScope] = useState<'active' | 'all'>('active');
+  const [calendarReminderMins, setCalendarReminderMins] = useState<number>(10);
+  const [calendarFilterQuery, setCalendarFilterQuery] = useState('');
+  const [calendarShareStatus, setCalendarShareStatus] = useState<string | null>(null);
 
   // Reset editing state when switching events
   useEffect(() => {
@@ -301,6 +317,76 @@ export default function EventTimelinesPage() {
     }
   };
 
+  const eventsWithTimelines = useMemo(
+    () => sortedEvents.filter((ev) => (ev.runOfShow?.length || 0) > 0),
+    [sortedEvents]
+  );
+
+  const coupleTitle =
+    wedding?.brideName && wedding?.groomName
+      ? `${wedding.brideName} & ${wedding.groomName}`
+      : 'Our Wedding';
+
+  const calendarPreview = useMemo(() => {
+    const targetEvents =
+      calendarScope === 'all'
+        ? eventsWithTimelines
+        : activeEvent
+        ? [activeEvent]
+        : [];
+    return buildTimelineIcsContent({
+      coupleTitle,
+      events: targetEvents,
+      reminderMinutes: calendarReminderMins,
+      filterQuery: calendarFilterQuery,
+    });
+  }, [calendarScope, eventsWithTimelines, activeEvent, coupleTitle, calendarReminderMins, calendarFilterQuery]);
+
+  const buildIcsFilename = () => {
+    const base =
+      calendarScope === 'all'
+        ? `${coupleTitle}_Full_Wedding_RunOfShow`
+        : `${coupleTitle}_${activeEvent?.name || 'Event'}_RunOfShow`;
+    const suffix = calendarFilterQuery.trim() ? `_${calendarFilterQuery.trim()}` : '';
+    return `${(base + suffix).replace(/[^a-zA-Z0-9]+/g, '_')}.ics`;
+  };
+
+  const handleDownloadIcs = () => {
+    if (calendarPreview.count === 0) return;
+    downloadTimelineIcs(calendarPreview.ics, buildIcsFilename());
+    setCalendarShareStatus('Downloaded! Tap or AirDrop the .ics file to add to Apple Calendar.');
+    setTimeout(() => setCalendarShareStatus(null), 4000);
+  };
+
+  const handleNativeShareIcs = async () => {
+    if (calendarPreview.count === 0) return;
+    const filename = buildIcsFilename();
+    const file = new File([calendarPreview.ics], filename, {
+      type: 'text/calendar;charset=utf-8',
+    });
+    if (
+      typeof navigator !== 'undefined' &&
+      typeof navigator.share === 'function' &&
+      typeof navigator.canShare === 'function' &&
+      navigator.canShare({ files: [file] })
+    ) {
+      try {
+        await navigator.share({
+          title: `${coupleTitle} — Wedding Timeline`,
+          text: `Tap to add our wedding Run-of-Show (${calendarPreview.count} timed events) to Apple Calendar.`,
+          files: [file],
+        });
+        setCalendarShareStatus('Shared successfully!');
+        setTimeout(() => setCalendarShareStatus(null), 3500);
+        return;
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+    // Fallback to direct .ics download on desktop browsers without file share
+    handleDownloadIcs();
+  };
+
   const formatShortDate = (iso?: string) => {
     if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return 'Date TBD';
     const [y, m, d] = iso.split('-').map(Number);
@@ -326,23 +412,38 @@ export default function EventTimelinesPage() {
         </div>
 
         {activeEvent && computedSegments.length > 0 && (
-          <button
-            type="button"
-            onClick={handleCopyRunOfShow}
-            className="px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-black text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-sm self-start sm:self-auto"
-          >
-            {copiedTimeline ? (
-              <>
-                <Check className="w-4 h-4 text-emerald-400" />
-                <span>Copied for DJ / MC / Photo!</span>
-              </>
-            ) : (
-              <>
-                <Copy className="w-4 h-4 text-amber-300" />
-                <span>Copy Run-of-Show</span>
-              </>
-            )}
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={() => {
+                setCalendarScope('active');
+                setCalendarFilterQuery('');
+                setCalendarShareStatus(null);
+                setIsCalendarModalOpen(true);
+              }}
+              className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-rose-700 to-amber-600 hover:opacity-95 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-sm"
+            >
+              <CalendarPlus className="w-4 h-4 text-amber-200" />
+              <span>Share to Apple Calendar</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleCopyRunOfShow}
+              className="px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-black text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-sm"
+            >
+              {copiedTimeline ? (
+                <>
+                  <Check className="w-4 h-4 text-emerald-400" />
+                  <span>Copied for DJ / MC / Photo!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-4 h-4 text-amber-300" />
+                  <span>Copy Run-of-Show</span>
+                </>
+              )}
+            </button>
+          </div>
         )}
       </div>
 
@@ -1139,6 +1240,163 @@ export default function EventTimelinesPage() {
           )}
         </>
       )}
+
+      {/* Share to Apple Calendar (.ics) Modal */}
+      <Modal
+        isOpen={isCalendarModalOpen}
+        onClose={() => setIsCalendarModalOpen(false)}
+        title="Share Timeline to Apple Calendar"
+        maxWidth="lg"
+      >
+        <div className="space-y-4 text-xs">
+          <div className="p-3.5 rounded-2xl bg-amber-50/80 border border-amber-200 text-amber-950 leading-relaxed">
+            Creates a native <strong>Apple Calendar (.ics)</strong> file where every timeline step becomes its own timed calendar event with location, song cues, and an iPhone/Apple Watch alert. Send the file via <strong>iMessage, AirDrop, WhatsApp, or Email</strong> — anyone who taps it gets the entire day-of plan right in their calendar!
+          </div>
+
+          {/* Scope Selector */}
+          <div className="space-y-1.5">
+            <label className="font-bold text-stone-800 block">1. What to include</label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setCalendarScope('active')}
+                className={`p-3 rounded-xl border text-left transition-all ${
+                  calendarScope === 'active'
+                    ? 'bg-rose-50 border-rose-400 ring-2 ring-rose-200 text-rose-950'
+                    : 'bg-white border-stone-200 text-stone-700 hover:border-stone-300'
+                }`}
+              >
+                <div className="font-bold">{activeEvent?.name || 'Current Event'}</div>
+                <div className="text-[11px] text-stone-500 mt-0.5">
+                  {segments.length} timeline {segments.length === 1 ? 'step' : 'steps'}
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCalendarScope('all')}
+                className={`p-3 rounded-xl border text-left transition-all ${
+                  calendarScope === 'all'
+                    ? 'bg-rose-50 border-rose-400 ring-2 ring-rose-200 text-rose-950'
+                    : 'bg-white border-stone-200 text-stone-700 hover:border-stone-300'
+                }`}
+              >
+                <div className="font-bold">All Events with Timelines</div>
+                <div className="text-[11px] text-stone-500 mt-0.5">
+                  {eventsWithTimelines.length} {eventsWithTimelines.length === 1 ? 'event' : 'events'} across your wedding
+                </div>
+              </button>
+            </div>
+          </div>
+
+          {/* Optional Person / Role Filter */}
+          <div className="space-y-1.5">
+            <label className="font-bold text-stone-800 block">
+              2. Optional: Filter for a Specific Person or Group
+            </label>
+            <input
+              type="text"
+              value={calendarFilterQuery}
+              onChange={(e) => setCalendarFilterQuery(e.target.value)}
+              placeholder="Leave blank for everyone, or type e.g. Bridesmaids, Parents, MC, Photo..."
+              className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white font-medium focus:outline-hidden focus:ring-2 focus:ring-rose-500"
+            />
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {['', 'Parents', 'Bridesmaids', 'Groomsmen', 'MC', 'Photo'].map((chip) => {
+                const active = calendarFilterQuery.toLowerCase() === chip.toLowerCase();
+                return (
+                  <button
+                    key={chip || 'all'}
+                    type="button"
+                    onClick={() => setCalendarFilterQuery(chip)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                      active
+                        ? 'bg-stone-900 text-white border-stone-900'
+                        : 'bg-stone-50 text-stone-600 border-stone-200 hover:bg-stone-100'
+                    }`}
+                  >
+                    {chip || 'Everyone (All Steps)'}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Reminder Alert Selector */}
+          <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-stone-50 border border-stone-200">
+            <span className="font-bold text-stone-800 inline-flex items-center gap-1.5">
+              <Bell className="w-3.5 h-3.5 text-amber-600" />
+              <span>Calendar Reminder Alert:</span>
+            </span>
+            <div className="flex items-center gap-1.5">
+              {[
+                { label: '5 min', val: 5 },
+                { label: '10 min', val: 10 },
+                { label: '15 min', val: 15 },
+                { label: 'None', val: 0 },
+              ].map((opt) => (
+                <button
+                  key={opt.val}
+                  type="button"
+                  onClick={() => setCalendarReminderMins(opt.val)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                    calendarReminderMins === opt.val
+                      ? 'bg-amber-600 text-white border-amber-600'
+                      : 'bg-white text-stone-600 border-stone-200 hover:border-stone-300'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Live Summary */}
+          <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between text-emerald-950 font-semibold">
+            <span>
+              Ready to share:{' '}
+              <strong>
+                {calendarPreview.count} timed calendar {calendarPreview.count === 1 ? 'event' : 'events'}
+              </strong>
+            </span>
+            <span className="text-[11px] text-emerald-700 font-bold">Apple • Google • Outlook</span>
+          </div>
+
+          {calendarShareStatus && (
+            <div className="p-2.5 rounded-xl bg-stone-900 text-amber-200 font-semibold text-center">
+              ✓ {calendarShareStatus}
+            </div>
+          )}
+
+          {/* Action Buttons */}
+          <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-stone-200">
+            <button
+              type="button"
+              onClick={() => setIsCalendarModalOpen(false)}
+              className="px-4 py-2 rounded-xl border border-stone-300 text-stone-600 hover:bg-stone-50 font-semibold"
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              disabled={calendarPreview.count === 0}
+              onClick={handleDownloadIcs}
+              className="px-4 py-2 rounded-xl bg-stone-900 hover:bg-black disabled:opacity-40 text-white font-bold inline-flex items-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5 text-amber-300" />
+              <span>Download .ics File</span>
+            </button>
+            <button
+              type="button"
+              disabled={calendarPreview.count === 0}
+              onClick={handleNativeShareIcs}
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-rose-700 to-amber-600 hover:opacity-95 disabled:opacity-40 text-white font-bold inline-flex items-center gap-1.5 shadow-sm"
+            >
+              <Share2 className="w-3.5 h-3.5 text-amber-200" />
+              <span>Share via AirDrop / Messages</span>
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }
