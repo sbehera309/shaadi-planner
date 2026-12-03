@@ -5,6 +5,7 @@ import { useWedding } from '@/lib/store';
 import { TimelineSegment, TimelineSegmentCategory, WeddingEvent } from '@/lib/types';
 import { Modal } from '@/components/Modal';
 import {
+  CALENDAR_SHARE_GROUPS,
   buildTimelineIcsContent,
   downloadTimelineIcs,
 } from '@/lib/timelineCalendarIcs';
@@ -42,10 +43,12 @@ import {
   Share2,
   Download,
   Bell,
+  Radio,
+  ExternalLink,
 } from 'lucide-react';
 
 export default function EventTimelinesPage() {
-  const { wedding, events, updateEvent, isReadOnly } = useWedding();
+  const { wedding, events, updateEvent, updateWeddingProfile, isReadOnly } = useWedding();
 
   // Sort ceremonies chronologically
   const sortedEvents = useMemo(() => {
@@ -95,12 +98,14 @@ export default function EventTimelinesPage() {
   const [customLead, setCustomLead] = useState('');
   const [copiedTimeline, setCopiedTimeline] = useState(false);
 
-  // Share to Apple Calendar (.ics) modal state
+  // Share to Apple Calendar (.ics + Live Subscribed webcal://) modal state
   const [isCalendarModalOpen, setIsCalendarModalOpen] = useState(false);
-  const [calendarScope, setCalendarScope] = useState<'active' | 'all'>('active');
+  const [calendarModalTab, setCalendarModalTab] = useState<'live' | 'file'>('live');
+  const [calendarScope, setCalendarScope] = useState<'active' | 'all'>('all');
   const [calendarReminderMins, setCalendarReminderMins] = useState<number>(10);
   const [calendarFilterQuery, setCalendarFilterQuery] = useState('');
   const [calendarShareStatus, setCalendarShareStatus] = useState<string | null>(null);
+  const [copiedGroupId, setCopiedGroupId] = useState<string | null>(null);
 
   // Reset editing state when switching events
   useEffect(() => {
@@ -349,6 +354,43 @@ export default function EventTimelinesPage() {
         : `${coupleTitle}_${activeEvent?.name || 'Event'}_RunOfShow`;
     const suffix = calendarFilterQuery.trim() ? `_${calendarFilterQuery.trim()}` : '';
     return `${(base + suffix).replace(/[^a-zA-Z0-9]+/g, '_')}.ics`;
+  };
+
+  const handleEnableLiveCalendars = () => {
+    if (isReadOnly) return;
+    const token = `cal_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    updateWeddingProfile({ calendarShareToken: token });
+    setCalendarShareStatus('Live Shared Apple Calendars enabled! Links stay synced automatically.');
+    setTimeout(() => setCalendarShareStatus(null), 4000);
+  };
+
+  const buildLiveCalendarUrls = (groupId: string) => {
+    const token = wedding?.calendarShareToken || '';
+    const origin =
+      typeof window !== 'undefined'
+        ? window.location.origin
+        : 'https://shaadi-planner-omega.vercel.app';
+    const params = new URLSearchParams();
+    if (groupId && groupId !== 'all') params.set('group', groupId);
+    if (calendarScope === 'active' && activeEvent) params.set('eventId', activeEvent.id);
+    params.set('alert', String(calendarReminderMins));
+    const qs = params.toString();
+    const path = `/api/calendar/${token}.ics${qs ? `?${qs}` : ''}`;
+    const httpsUrl = `${origin}${path}`;
+    const webcalUrl = httpsUrl.replace(/^https?:\/\//, 'webcal://');
+    return { httpsUrl, webcalUrl };
+  };
+
+  const handleCopyGroupCalendarLink = async (groupId: string, groupLabel: string) => {
+    const { webcalUrl } = buildLiveCalendarUrls(groupId);
+    const msg = `${coupleTitle} — ${groupLabel}\nTap to subscribe in Apple Calendar (auto-updates if times change):\n${webcalUrl}`;
+    try {
+      await navigator.clipboard.writeText(msg);
+      setCopiedGroupId(groupId);
+      setTimeout(() => setCopiedGroupId(null), 2500);
+    } catch {
+      alert('Could not copy automatically.');
+    }
   };
 
   const handleDownloadIcs = () => {
@@ -1241,125 +1283,272 @@ export default function EventTimelinesPage() {
         </>
       )}
 
-      {/* Share to Apple Calendar (.ics) Modal */}
+      {/* Share to Apple Calendar (Live Subscribed Feeds + .ics File) Modal */}
       <Modal
         isOpen={isCalendarModalOpen}
         onClose={() => setIsCalendarModalOpen(false)}
-        title="Share Timeline to Apple Calendar"
-        maxWidth="lg"
+        title="Share Timelines to Apple Calendar"
+        maxWidth="2xl"
       >
         <div className="space-y-4 text-xs">
-          <div className="p-3.5 rounded-2xl bg-amber-50/80 border border-amber-200 text-amber-950 leading-relaxed">
-            Creates a native <strong>Apple Calendar (.ics)</strong> file where every timeline step becomes its own timed calendar event with location, song cues, and an iPhone/Apple Watch alert. Send the file via <strong>iMessage, AirDrop, WhatsApp, or Email</strong> — anyone who taps it gets the entire day-of plan right in their calendar!
+          {/* Mode Switcher */}
+          <div className="grid grid-cols-2 p-1 rounded-xl bg-stone-100 border border-stone-200 gap-1">
+            <button
+              type="button"
+              onClick={() => setCalendarModalTab('live')}
+              className={`py-2 px-3 rounded-lg font-bold inline-flex items-center justify-center gap-1.5 transition-all ${
+                calendarModalTab === 'live'
+                  ? 'bg-white text-stone-900 shadow-2xs'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              <Radio className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Live Shared Calendars (Per Group)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCalendarModalTab('file')}
+              className={`py-2 px-3 rounded-lg font-bold inline-flex items-center justify-center gap-1.5 transition-all ${
+                calendarModalTab === 'file'
+                  ? 'bg-white text-stone-900 shadow-2xs'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              <Download className="w-3.5 h-3.5 text-amber-600" />
+              <span>One-Time .ics File</span>
+            </button>
           </div>
 
-          {/* Scope Selector */}
-          <div className="space-y-1.5">
-            <label className="font-bold text-stone-800 block">1. What to include</label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setCalendarScope('active')}
-                className={`p-3 rounded-xl border text-left transition-all ${
-                  calendarScope === 'active'
-                    ? 'bg-rose-50 border-rose-400 ring-2 ring-rose-200 text-rose-950'
-                    : 'bg-white border-stone-200 text-stone-700 hover:border-stone-300'
-                }`}
-              >
-                <div className="font-bold">{activeEvent?.name || 'Current Event'}</div>
-                <div className="text-[11px] text-stone-500 mt-0.5">
-                  {segments.length} timeline {segments.length === 1 ? 'step' : 'steps'}
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCalendarScope('all')}
-                className={`p-3 rounded-xl border text-left transition-all ${
-                  calendarScope === 'all'
-                    ? 'bg-rose-50 border-rose-400 ring-2 ring-rose-200 text-rose-950'
-                    : 'bg-white border-stone-200 text-stone-700 hover:border-stone-300'
-                }`}
-              >
-                <div className="font-bold">All Events with Timelines</div>
-                <div className="text-[11px] text-stone-500 mt-0.5">
-                  {eventsWithTimelines.length} {eventsWithTimelines.length === 1 ? 'event' : 'events'} across your wedding
-                </div>
-              </button>
-            </div>
-          </div>
-
-          {/* Optional Person / Role Filter */}
-          <div className="space-y-1.5">
-            <label className="font-bold text-stone-800 block">
-              2. Optional: Filter for a Specific Person or Group
-            </label>
-            <input
-              type="text"
-              value={calendarFilterQuery}
-              onChange={(e) => setCalendarFilterQuery(e.target.value)}
-              placeholder="Leave blank for everyone, or type e.g. Bridesmaids, Parents, MC, Photo..."
-              className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white font-medium focus:outline-hidden focus:ring-2 focus:ring-rose-500"
-            />
-            <div className="flex flex-wrap gap-1.5 pt-0.5">
-              {['', 'Parents', 'Bridesmaids', 'Groomsmen', 'MC', 'Photo'].map((chip) => {
-                const active = calendarFilterQuery.toLowerCase() === chip.toLowerCase();
-                return (
-                  <button
-                    key={chip || 'all'}
-                    type="button"
-                    onClick={() => setCalendarFilterQuery(chip)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
-                      active
-                        ? 'bg-stone-900 text-white border-stone-900'
-                        : 'bg-stone-50 text-stone-600 border-stone-200 hover:bg-stone-100'
-                    }`}
-                  >
-                    {chip || 'Everyone (All Steps)'}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Reminder Alert Selector */}
-          <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-stone-50 border border-stone-200">
-            <span className="font-bold text-stone-800 inline-flex items-center gap-1.5">
-              <Bell className="w-3.5 h-3.5 text-amber-600" />
-              <span>Calendar Reminder Alert:</span>
-            </span>
-            <div className="flex items-center gap-1.5">
-              {[
-                { label: '5 min', val: 5 },
-                { label: '10 min', val: 10 },
-                { label: '15 min', val: 15 },
-                { label: 'None', val: 0 },
-              ].map((opt) => (
+          {/* Scope & Alert Controls (shared by both tabs) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 space-y-1.5">
+              <span className="font-bold text-stone-700 block">Include Events:</span>
+              <div className="flex gap-1.5">
                 <button
-                  key={opt.val}
                   type="button"
-                  onClick={() => setCalendarReminderMins(opt.val)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
-                    calendarReminderMins === opt.val
-                      ? 'bg-amber-600 text-white border-amber-600'
-                      : 'bg-white text-stone-600 border-stone-200 hover:border-stone-300'
+                  onClick={() => setCalendarScope('all')}
+                  className={`flex-1 py-1.5 px-2 rounded-lg font-bold border text-[11px] transition-all ${
+                    calendarScope === 'all'
+                      ? 'bg-rose-700 text-white border-rose-700'
+                      : 'bg-white text-stone-600 border-stone-200'
                   }`}
                 >
-                  {opt.label}
+                  All Events ({eventsWithTimelines.length})
                 </button>
-              ))}
+                <button
+                  type="button"
+                  onClick={() => setCalendarScope('active')}
+                  className={`flex-1 py-1.5 px-2 rounded-lg font-bold border text-[11px] transition-all truncate ${
+                    calendarScope === 'active'
+                      ? 'bg-rose-700 text-white border-rose-700'
+                      : 'bg-white text-stone-600 border-stone-200'
+                  }`}
+                >
+                  {activeEvent?.name || 'This Event'}
+                </button>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 space-y-1.5">
+              <span className="font-bold text-stone-700 inline-flex items-center gap-1">
+                <Bell className="w-3.5 h-3.5 text-amber-600" />
+                <span>iPhone / Watch Alert:</span>
+              </span>
+              <div className="flex gap-1">
+                {[
+                  { label: '5m', val: 5 },
+                  { label: '10m', val: 10 },
+                  { label: '15m', val: 15 },
+                  { label: 'Off', val: 0 },
+                ].map((opt) => (
+                  <button
+                    key={opt.val}
+                    type="button"
+                    onClick={() => setCalendarReminderMins(opt.val)}
+                    className={`flex-1 py-1.5 rounded-lg text-[11px] font-bold border transition-colors ${
+                      calendarReminderMins === opt.val
+                        ? 'bg-amber-600 text-white border-amber-600'
+                        : 'bg-white text-stone-600 border-stone-200'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
-          {/* Live Summary */}
-          <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between text-emerald-950 font-semibold">
-            <span>
-              Ready to share:{' '}
-              <strong>
-                {calendarPreview.count} timed calendar {calendarPreview.count === 1 ? 'event' : 'events'}
-              </strong>
-            </span>
-            <span className="text-[11px] text-emerald-700 font-bold">Apple • Google • Outlook</span>
-          </div>
+          {/* ============================================================== */}
+          {/* TAB 1: LIVE SUBSCRIBABLE APPLE CALENDARS PER GROUP             */}
+          {/* ============================================================== */}
+          {calendarModalTab === 'live' ? (
+            !wedding?.calendarShareToken ? (
+              <div className="p-6 rounded-2xl bg-gradient-to-br from-emerald-50/80 via-white to-amber-50/60 border border-emerald-200 text-center space-y-3">
+                <div className="w-11 h-11 rounded-2xl bg-emerald-600 text-white flex items-center justify-center mx-auto shadow-xs">
+                  <Radio className="w-5 h-5" />
+                </div>
+                <div className="max-w-md mx-auto space-y-1">
+                  <h4 className="font-bold text-sm text-stone-900">
+                    Auto-Updating Shared Apple Calendars per Group
+                  </h4>
+                  <p className="text-[11px] text-stone-600 leading-relaxed">
+                    Generate separate live <code>webcal://</code> Apple Calendar subscribe links for <strong>Parents</strong>, <strong>Bridesmaids</strong>, <strong>Groomsmen</strong>, <strong>DJ/MC</strong>, and <strong>Photo/Video</strong>. Whenever you adjust timings here, everyone&apos;s Apple Calendar updates automatically! (Only event times &amp; locations are shared — zero budgets or guest lists.)
+                  </p>
+                </div>
+                {!isReadOnly && (
+                  <button
+                    type="button"
+                    onClick={handleEnableLiveCalendars}
+                    className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 hover:opacity-95 text-white font-bold text-xs shadow-sm inline-flex items-center gap-1.5"
+                  >
+                    <Radio className="w-4 h-4" />
+                    <span>Enable Live Shared Apple Calendars</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-emerald-950 text-[11px] leading-relaxed">
+                  <strong>Live Sync Active:</strong> Copy any group&apos;s link below and text it to their group chat. When they tap it on iPhone/Mac, Apple Calendar subscribes automatically and stays up to date whenever you edit timelines!
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[340px] overflow-y-auto pr-1">
+                  {CALENDAR_SHARE_GROUPS.map((grp) => {
+                    const targetEvs =
+                      calendarScope === 'all'
+                        ? eventsWithTimelines
+                        : activeEvent
+                        ? [activeEvent]
+                        : [];
+                    const { count } = buildTimelineIcsContent({
+                      coupleTitle,
+                      events: targetEvs,
+                      reminderMinutes: calendarReminderMins,
+                      filterQuery: grp.id,
+                    });
+                    const { webcalUrl } = buildLiveCalendarUrls(grp.id);
+                    const isCopied = copiedGroupId === grp.id;
+
+                    return (
+                      <div
+                        key={grp.id}
+                        className="p-3 rounded-2xl bg-white border border-stone-200 hover:border-amber-300 flex flex-col justify-between gap-2.5"
+                      >
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-stone-900 text-xs">{grp.label}</span>
+                            <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-900 border border-amber-200 text-[10px] font-bold shrink-0">
+                              {count} {count === 1 ? 'step' : 'steps'}
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-stone-500 mt-0.5 leading-snug">
+                            {grp.description}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 pt-1.5 border-t border-stone-100">
+                          <a
+                            href={webcalUrl}
+                            className="flex-1 py-1.5 px-2.5 rounded-lg bg-stone-900 hover:bg-black text-white font-bold text-[11px] inline-flex items-center justify-center gap-1 transition-colors"
+                          >
+                            <ExternalLink className="w-3 h-3 text-amber-300" />
+                            <span>Subscribe</span>
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyGroupCalendarLink(grp.id, grp.label)}
+                            className="flex-1 py-1.5 px-2.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300 font-bold text-[11px] inline-flex items-center justify-center gap-1 transition-colors"
+                          >
+                            {isCopied ? (
+                              <>
+                                <Check className="w-3 h-3 text-emerald-700" />
+                                <span className="text-emerald-800">Copied!</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3 h-3" />
+                                <span>Copy Link</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )
+          ) : (
+            /* ============================================================== */
+            /* TAB 2: ONE-TIME .ICS FILE EXPORT                               */
+            /* ============================================================== */
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <label className="font-bold text-stone-800 block">
+                  Optional: Filter for a Specific Person or Group
+                </label>
+                <input
+                  type="text"
+                  value={calendarFilterQuery}
+                  onChange={(e) => setCalendarFilterQuery(e.target.value)}
+                  placeholder="Leave blank for everyone, or type e.g. Bridesmaids, Parents, MC, Photo..."
+                  className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white font-medium focus:outline-hidden focus:ring-2 focus:ring-rose-500"
+                />
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {CALENDAR_SHARE_GROUPS.map((grp) => {
+                    const active =
+                      (grp.id === 'all' && !calendarFilterQuery) ||
+                      calendarFilterQuery.toLowerCase() === grp.id;
+                    return (
+                      <button
+                        key={grp.id}
+                        type="button"
+                        onClick={() => setCalendarFilterQuery(grp.id === 'all' ? '' : grp.id)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                          active
+                            ? 'bg-stone-900 text-white border-stone-900'
+                            : 'bg-stone-50 text-stone-600 border-stone-200 hover:bg-stone-100'
+                        }`}
+                      >
+                        {grp.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between text-emerald-950 font-semibold">
+                <span>
+                  Ready to export:{' '}
+                  <strong>
+                    {calendarPreview.count} timed calendar {calendarPreview.count === 1 ? 'event' : 'events'}
+                  </strong>
+                </span>
+                <span className="text-[11px] text-emerald-700 font-bold">Apple • Google • Outlook</span>
+              </div>
+
+              <div className="flex flex-wrap justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={calendarPreview.count === 0}
+                  onClick={handleDownloadIcs}
+                  className="px-4 py-2 rounded-xl bg-stone-900 hover:bg-black disabled:opacity-40 text-white font-bold inline-flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Download .ics File</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={calendarPreview.count === 0}
+                  onClick={handleNativeShareIcs}
+                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-rose-700 to-amber-600 hover:opacity-95 disabled:opacity-40 text-white font-bold inline-flex items-center gap-1.5 shadow-sm"
+                >
+                  <Share2 className="w-3.5 h-3.5 text-amber-200" />
+                  <span>Share via AirDrop / Messages</span>
+                </button>
+              </div>
+            </div>
+          )}
 
           {calendarShareStatus && (
             <div className="p-2.5 rounded-xl bg-stone-900 text-amber-200 font-semibold text-center">
@@ -1367,32 +1556,13 @@ export default function EventTimelinesPage() {
             </div>
           )}
 
-          {/* Action Buttons */}
-          <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-stone-200">
+          <div className="flex justify-end pt-2 border-t border-stone-200">
             <button
               type="button"
               onClick={() => setIsCalendarModalOpen(false)}
               className="px-4 py-2 rounded-xl border border-stone-300 text-stone-600 hover:bg-stone-50 font-semibold"
             >
               Close
-            </button>
-            <button
-              type="button"
-              disabled={calendarPreview.count === 0}
-              onClick={handleDownloadIcs}
-              className="px-4 py-2 rounded-xl bg-stone-900 hover:bg-black disabled:opacity-40 text-white font-bold inline-flex items-center gap-1.5"
-            >
-              <Download className="w-3.5 h-3.5 text-amber-300" />
-              <span>Download .ics File</span>
-            </button>
-            <button
-              type="button"
-              disabled={calendarPreview.count === 0}
-              onClick={handleNativeShareIcs}
-              className="px-4 py-2 rounded-xl bg-gradient-to-r from-rose-700 to-amber-600 hover:opacity-95 disabled:opacity-40 text-white font-bold inline-flex items-center gap-1.5 shadow-sm"
-            >
-              <Share2 className="w-3.5 h-3.5 text-amber-200" />
-              <span>Share via AirDrop / Messages</span>
             </button>
           </div>
         </div>

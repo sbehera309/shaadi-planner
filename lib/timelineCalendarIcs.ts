@@ -40,11 +40,101 @@ const formatUtcStamp = (): string => {
   );
 };
 
+export interface CalendarGroupPreset {
+  id: string;
+  label: string;
+  description: string;
+  keywords: string[];
+}
+
+export const CALENDAR_SHARE_GROUPS: CalendarGroupPreset[] = [
+  {
+    id: 'all',
+    label: 'Everyone (Full VIP Schedule)',
+    description: 'Complete minute-by-minute Run-of-Show across all steps',
+    keywords: [],
+  },
+  {
+    id: 'parents',
+    label: 'Parents & Immediate Family',
+    description: 'Entrances, speeches, Milni, getting ready, portraits & key rituals',
+    keywords: ['parent', 'mom', 'dad', 'family', 'milni', 'kanyadaan', 'vidaai', 'bidaai', 'speech', 'ceremony', 'cocktail', 'dinner'],
+  },
+  {
+    id: 'bridesmaids',
+    label: 'Bridesmaids',
+    description: 'Hair/makeup/draping, first look, entrances, dances & bridal party portraits',
+    keywords: ['bridesmaid', 'bridal party', 'moh', 'maid of honor', 'draping', 'makeup', 'hair', 'first look', 'lineup', 'group photo'],
+  },
+  {
+    id: 'groomsmen',
+    label: 'Groomsmen',
+    description: 'Baraat lineup, groom getting ready, entrances, dances & bridal party portraits',
+    keywords: ['groomsmen', 'groomsman', 'bridal party', 'best man', 'baraat', 'sehra', 'turban', 'groom', 'lineup', 'group photo'],
+  },
+  {
+    id: 'dj_mc',
+    label: 'DJ, MC & Entertainment',
+    description: 'Sound check, MC name check, all entrances, song cues, speeches & performances',
+    keywords: ['mc', 'dj', 'dhol', 'music', 'entrance', 'dance', 'speech', 'sound', 'mic', 'performance', 'trailer', 'nde', 'spark'],
+  },
+  {
+    id: 'photo_video',
+    label: 'Photo & Video Team',
+    description: 'Getting ready, first look, portraits, entrances, cake, dances & film screenings',
+    keywords: ['photo', 'video', 'cinema', 'portrait', 'first look', 'entrance', 'cake', 'dance', 'ceremony', 'baraat', 'vidaai', 'bidaai', 'trailer', 'nde'],
+  },
+];
+
+export function matchesCalendarGroup(
+  seg: {
+    title: string;
+    participants?: string;
+    leadPerson?: string;
+    location?: string;
+    notes?: string;
+    calendarGroups?: string[];
+  },
+  eventName: string,
+  filterQuery: string
+): boolean {
+  const q = filterQuery.trim().toLowerCase();
+  if (!q || q === 'all') return true;
+
+  // Explicit tag match
+  if (seg.calendarGroups && seg.calendarGroups.some((g) => g.toLowerCase() === q)) {
+    return true;
+  }
+
+  const haystack = [
+    seg.title,
+    seg.participants || '',
+    seg.leadPerson || '',
+    seg.location || '',
+    seg.notes || '',
+    eventName,
+  ]
+    .join(' ')
+    .toLowerCase();
+
+  // Check curated group preset keywords first
+  const preset = CALENDAR_SHARE_GROUPS.find(
+    (g) => g.id.toLowerCase() === q || g.label.toLowerCase() === q
+  );
+  if (preset && preset.keywords.length > 0) {
+    return preset.keywords.some((kw) => haystack.includes(kw));
+  }
+
+  // Fallback to direct substring match for custom names/groups
+  return haystack.includes(q);
+}
+
 export interface BuildTimelineIcsOptions {
   coupleTitle: string;
   events: WeddingEvent[];
   reminderMinutes: number; // 0 = no alarm
-  filterQuery?: string; // optional filter matching title, participants, leadPerson, or location
+  filterQuery?: string; // group id ('parents', 'bridesmaids', etc.) or free-text filter
+  calendarLabelOverride?: string;
 }
 
 export function buildTimelineIcsContent({
@@ -52,9 +142,9 @@ export function buildTimelineIcsContent({
   events,
   reminderMinutes,
   filterQuery = '',
+  calendarLabelOverride,
 }: BuildTimelineIcsOptions): { ics: string; count: number } {
   const dtStamp = formatUtcStamp();
-  const q = filterQuery.trim().toLowerCase();
   const vevents: string[] = [];
 
   events.forEach((ev) => {
@@ -69,19 +159,7 @@ export function buildTimelineIcsContent({
     const { items } = computeTimelineSchedule(segs, parseTimeToMinutes(ev.startTime));
 
     items.forEach((seg, idx) => {
-      if (q) {
-        const haystack = [
-          seg.title,
-          seg.participants || '',
-          seg.leadPerson || '',
-          seg.location || '',
-          seg.notes || '',
-          ev.name,
-        ]
-          .join(' ')
-          .toLowerCase();
-        if (!haystack.includes(q)) return;
-      }
+      if (!matchesCalendarGroup(seg, ev.name, filterQuery)) return;
 
       const dtStart = formatLocalIcsDateTime(baseDate, seg.startMins);
       const dtEnd = formatLocalIcsDateTime(baseDate, seg.endMins);
@@ -128,9 +206,18 @@ export function buildTimelineIcsContent({
     });
   });
 
-  const calName = filterQuery.trim()
-    ? `${coupleTitle} — ${filterQuery.trim()} Schedule`
-    : `${coupleTitle} — Wedding Run-of-Show`;
+  const matchedPreset = CALENDAR_SHARE_GROUPS.find(
+    (g) => g.id.toLowerCase() === filterQuery.trim().toLowerCase()
+  );
+  const groupDisplay =
+    calendarLabelOverride ||
+    (matchedPreset && matchedPreset.id !== 'all'
+      ? matchedPreset.label
+      : filterQuery.trim() && filterQuery.trim().toLowerCase() !== 'all'
+      ? filterQuery.trim()
+      : 'Wedding Run-of-Show');
+
+  const calName = `${coupleTitle} — ${groupDisplay}`;
 
   const ics = [
     'BEGIN:VCALENDAR',
@@ -139,6 +226,9 @@ export function buildTimelineIcsContent({
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     `X-WR-CALNAME:${escapeIcsText(calName)}`,
+    `NAME:${escapeIcsText(calName)}`,
+    'REFRESH-INTERVAL;VALUE=DURATION:PT1H',
+    'X-PUBLISHED-TTL:PT1H',
     ...vevents,
     'END:VCALENDAR',
   ].join('\r\n');

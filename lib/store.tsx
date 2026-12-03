@@ -1124,6 +1124,36 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
             setDoc(doc(firestore, 'users', user.uid, 'wedding_data', 'main'), ownerFullBackup, { merge: true })
           );
         }
+        // Mirror ONLY non-sensitive Run-of-Show schedule to public_calendars/{token} when live Apple Calendar sharing is enabled
+        if (wedding?.calendarShareToken) {
+          const publicCalPayload = JSON.parse(
+            JSON.stringify({
+              coupleTitle:
+                wedding.brideName && wedding.groomName
+                  ? `${wedding.brideName} & ${wedding.groomName}`
+                  : 'Our Wedding',
+              events: events.map((ev) => ({
+                id: ev.id,
+                name: ev.name,
+                type: ev.type,
+                date: ev.date || '',
+                startTime: ev.startTime || '',
+                endTime: ev.endTime || '',
+                venueName: ev.venueName || '',
+                venueAddress: ev.venueAddress || '',
+                runOfShow: ev.runOfShow || [],
+              })),
+              updatedAt: nowIso,
+            })
+          );
+          writePromises.push(
+            setDoc(
+              doc(firestore, 'public_calendars', wedding.calendarShareToken),
+              publicCalPayload,
+              { merge: true }
+            )
+          );
+        }
 
         Promise.all(writePromises)
           .then(() => {

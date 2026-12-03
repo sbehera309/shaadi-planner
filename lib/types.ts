@@ -65,6 +65,7 @@ export interface TimelineSegment {
   offsetMinutes?: number;
   location?: string;
   participants?: string;
+  calendarGroups?: string[];
   songOrCue?: string;
   leadPerson?: string;
   notes?: string;
@@ -715,6 +716,7 @@ export interface WeddingProfile {
   hashtag: string;
   coverImage?: string;
   isConfigured?: boolean;
+  calendarShareToken?: string;
   horoscope?: WeddingHoroscopeData;
 }
 

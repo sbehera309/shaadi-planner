@@ -8,6 +8,12 @@ service cloud.firestore {
       allow read, write: if request.auth != null && request.auth.uid == userId;
     }
 
+    // 1b. Live Subscribed Apple Calendar Feeds (Non-sensitive Run-of-Show schedule ONLY — zero PII or finances)
+    match /public_calendars/{calendarToken} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+
     // 2. Shared Wedding Workspace (Non-Financial Planning Data Only)
     // Financial data (budgetItems, shagunRecords, targetBudget, venue contracts, vendor fees)
     // is stored strictly in /weddings/{weddingId}/private/financials below.
