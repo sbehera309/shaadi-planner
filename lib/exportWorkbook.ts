@@ -12,7 +12,7 @@ import {
   ReceptionFloorPlan,
 } from './types';
 import { getVendorCategorySpec } from './vendorCategorySpecs';
-import { formatMinutesTo12h, parseTimeToMinutes } from './timelinePresets';
+import { computeTimelineSchedule, parseTimeToMinutes } from './timelinePresets';
 
 export interface ExportWeddingData {
   wedding: WeddingProfile | null;
@@ -268,6 +268,7 @@ export function exportWeddingToExcel({
     'Event Name',
     'Event Date',
     'Step #',
+    'Timing Mode',
     'Start Time',
     'End Time',
     'Duration (min)',
@@ -283,19 +284,20 @@ export function exportWeddingToExcel({
   const timelineRows: any[][] = [];
   events.forEach((ev) => {
     const segs = ev.runOfShow || [];
-    let cursor = parseTimeToMinutes(ev.startTime);
-    segs.forEach((seg, idx) => {
-      const dur = Math.max(1, seg.durationMinutes || 5);
-      const startLbl = formatMinutesTo12h(cursor);
-      const endLbl = formatMinutesTo12h(cursor + dur);
-      cursor += dur;
+    const { items } = computeTimelineSchedule(segs, parseTimeToMinutes(ev.startTime));
+    items.forEach((seg, idx) => {
       timelineRows.push([
         ev.name,
         ev.date || 'TBD',
         idx + 1,
-        startLbl,
-        endLbl,
-        dur,
+        seg.isParallelActive
+          ? seg.offsetMinutes
+            ? `PARALLEL (+${seg.offsetMinutes}m)`
+            : 'PARALLEL'
+          : 'SEQUENTIAL',
+        seg.startLabel,
+        seg.endLabel,
+        seg.durationMinutes,
         seg.category.toUpperCase(),
         seg.title,
         seg.location || '',

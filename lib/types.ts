@@ -61,6 +61,8 @@ export interface TimelineSegment {
   title: string;
   durationMinutes: number;
   category: TimelineSegmentCategory;
+  runsInParallel?: boolean;
+  offsetMinutes?: number;
   location?: string;
   participants?: string;
   songOrCue?: string;

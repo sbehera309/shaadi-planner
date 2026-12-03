@@ -7,6 +7,7 @@ import {
   TIMELINE_CATEGORY_META,
   TimelinePresetItem,
   buildStarterSegments,
+  computeTimelineSchedule,
   formatDurationLabel,
   formatMinutesTo12h,
   getPresetsForEvent,
@@ -31,6 +32,7 @@ import {
   AlertTriangle,
   ListOrdered,
   X,
+  GitBranch,
 } from 'lucide-react';
 
 export default function EventTimelinesPage() {
@@ -108,28 +110,14 @@ export default function EventTimelinesPage() {
     return endM;
   }, [activeEvent?.endTime, startMinutes]);
 
-  const computedSegments = useMemo(() => {
-    let cursor = startMinutes;
-    return segments.map((seg) => {
-      const segStart = cursor;
-      const dur = Math.max(1, seg.durationMinutes || 5);
-      const segEnd = segStart + dur;
-      cursor = segEnd;
-      return {
-        ...seg,
-        startMins: segStart,
-        endMins: segEnd,
-        startLabel: formatMinutesTo12h(segStart),
-        endLabel: formatMinutesTo12h(segEnd),
-      };
-    });
-  }, [segments, startMinutes]);
-
-  const totalDurationMinutes = useMemo(
-    () => segments.reduce((sum, s) => sum + Math.max(1, s.durationMinutes || 5), 0),
-    [segments]
+  const {
+    items: computedSegments,
+    endMinutes: calculatedEndMinutes,
+    totalSpanMinutes: totalDurationMinutes,
+  } = useMemo(
+    () => computeTimelineSchedule(segments, startMinutes),
+    [segments, startMinutes]
   );
-  const calculatedEndMinutes = startMinutes + totalDurationMinutes;
   const overrunMinutes =
     scheduledEndMinutes !== null ? calculatedEndMinutes - scheduledEndMinutes : 0;
 
@@ -152,6 +140,8 @@ export default function EventTimelinesPage() {
       title: preset.title,
       durationMinutes: preset.durationMinutes,
       category: preset.category,
+      runsInParallel: Boolean(preset.runsInParallel),
+      offsetMinutes: preset.offsetMinutes || 0,
       location: preset.location || '',
       participants: preset.participants || '',
       leadPerson: preset.leadPerson || '',
@@ -202,6 +192,21 @@ export default function EventTimelinesPage() {
     saveSegments(
       segments.map((s) =>
         s.id === segId ? { ...s, durationMinutes: Math.max(1, (s.durationMinutes || 5) + delta) } : s
+      )
+    );
+  };
+
+  const handleToggleParallel = (segId: string) => {
+    if (isReadOnly) return;
+    saveSegments(
+      segments.map((s) =>
+        s.id === segId
+          ? {
+              ...s,
+              runsInParallel: !s.runsInParallel,
+              offsetMinutes: !s.runsInParallel ? s.offsetMinutes || 0 : 0,
+            }
+          : s
       )
     );
   };
@@ -279,7 +284,12 @@ export default function EventTimelinesPage() {
       ]
         .filter(Boolean)
         .join(' | ');
-      return `${i + 1}. ${seg.startLabel} – ${seg.endLabel} (${seg.durationMinutes}m) • ${seg.title}${extras ? `\n   ↳ ${extras}` : ''}`;
+      const parallelTag = seg.isParallelActive
+        ? seg.offsetMinutes
+          ? ` [PARALLEL +${seg.offsetMinutes}m]`
+          : ' [PARALLEL]'
+        : '';
+      return `${i + 1}. ${seg.startLabel} – ${seg.endLabel} (${seg.durationMinutes}m)${parallelTag} • ${seg.title}${extras ? `\n   ↳ ${extras}` : ''}`;
     });
 
     try {
@@ -585,7 +595,11 @@ export default function EventTimelinesPage() {
 
                               {/* Draggable Segment Card */}
                               <div
-                                className={`flex-1 min-w-0 mb-2 rounded-2xl border border-stone-200 border-l-4 ${catMeta.borderClass} bg-stone-50/40 hover:bg-white hover:shadow-xs transition-all p-3 sm:p-3.5`}
+                                className={`flex-1 min-w-0 mb-2 rounded-2xl border border-l-4 ${catMeta.borderClass} transition-all p-3 sm:p-3.5 ${
+                                  seg.isParallelActive
+                                    ? 'ml-3 sm:ml-6 border-violet-300 bg-violet-50/40 hover:bg-violet-50/70'
+                                    : 'border-stone-200 bg-stone-50/40 hover:bg-white hover:shadow-xs'
+                                }`}
                               >
                                 {isEditing && editDraft ? (
                                   /* Inline Edit Mode */
@@ -701,6 +715,48 @@ export default function EventTimelinesPage() {
                                       className="w-full px-3 py-1.5 rounded-xl border border-stone-300 bg-white"
                                     />
 
+                                    {/* Parallel / Overlapping Timing Controls */}
+                                    {idx > 0 && (
+                                      <div className="p-2.5 rounded-xl bg-violet-50/70 border border-violet-200 flex flex-wrap items-center justify-between gap-2">
+                                        <label className="inline-flex items-center gap-2 font-semibold text-violet-950 cursor-pointer">
+                                          <input
+                                            type="checkbox"
+                                            checked={Boolean(editDraft.runsInParallel)}
+                                            onChange={(e) =>
+                                              setEditDraft({
+                                                ...editDraft,
+                                                runsInParallel: e.target.checked,
+                                                offsetMinutes: e.target.checked ? editDraft.offsetMinutes || 0 : 0,
+                                              })
+                                            }
+                                            className="rounded border-violet-300 text-violet-700 focus:ring-violet-500"
+                                          />
+                                          <span>Runs in parallel (overlaps with previous item)</span>
+                                        </label>
+                                        {editDraft.runsInParallel && (
+                                          <div className="flex items-center gap-1.5">
+                                            <span className="text-[11px] font-semibold text-violet-800">
+                                              Start delay:
+                                            </span>
+                                            <input
+                                              type="number"
+                                              min={0}
+                                              max={240}
+                                              value={editDraft.offsetMinutes || 0}
+                                              onChange={(e) =>
+                                                setEditDraft({
+                                                  ...editDraft,
+                                                  offsetMinutes: Math.max(0, parseInt(e.target.value) || 0),
+                                                })
+                                              }
+                                              className="w-16 px-2 py-1 rounded-lg border border-violet-300 bg-white font-bold text-center"
+                                            />
+                                            <span className="text-[11px] text-violet-800 font-semibold">min after</span>
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
+
                                     <div className="flex justify-end gap-2">
                                       <button
                                         type="button"
@@ -730,6 +786,14 @@ export default function EventTimelinesPage() {
                                       )}
                                       <div className="min-w-0 space-y-1">
                                         <div className="flex items-center gap-2 flex-wrap">
+                                          {seg.isParallelActive && (
+                                            <span className="inline-flex items-center gap-1 px-2 py-0.2 rounded-full bg-violet-100 text-violet-900 border border-violet-300 text-[10px] font-bold">
+                                              <GitBranch className="w-2.5 h-2.5" />
+                                              <span>
+                                                Parallel{seg.offsetMinutes ? ` +${seg.offsetMinutes}m` : ''}
+                                              </span>
+                                            </span>
+                                          )}
                                           <span className="font-bold text-xs sm:text-sm text-stone-900">
                                             {seg.title}
                                           </span>
@@ -816,6 +880,25 @@ export default function EventTimelinesPage() {
 
                                       {!isReadOnly && (
                                         <>
+                                          {idx > 0 && (
+                                            <button
+                                              type="button"
+                                              onClick={() => handleToggleParallel(seg.id)}
+                                              className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-colors inline-flex items-center gap-1 ${
+                                                seg.isParallelActive
+                                                  ? 'bg-violet-600 text-white border-violet-600'
+                                                  : 'bg-white text-stone-500 border-stone-200 hover:border-violet-400 hover:text-violet-700'
+                                              }`}
+                                              title={
+                                                seg.isParallelActive
+                                                  ? 'Running in parallel — click to make sequential'
+                                                  : 'Click to run in parallel (overlap) with the item above'
+                                              }
+                                            >
+                                              <GitBranch className="w-3 h-3" />
+                                              <span className="hidden sm:inline">Parallel</span>
+                                            </button>
+                                          )}
                                           <button
                                             type="button"
                                             disabled={idx === 0}

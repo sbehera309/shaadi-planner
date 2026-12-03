@@ -4,6 +4,8 @@ export interface TimelinePresetItem {
   title: string;
   durationMinutes: number;
   category: TimelineSegmentCategory;
+  runsInParallel?: boolean;
+  offsetMinutes?: number;
   location?: string;
   participants?: string;
   leadPerson?: string;
@@ -517,9 +519,11 @@ export const TIMELINE_PRESETS_BY_TYPE: Record<SubEventType, TimelinePresetItem[]
       title: 'Invited Family & Guest Group Photos (Photo-Group Cards)',
       durationMinutes: 45,
       category: 'photo',
+      runsInParallel: true,
+      offsetMinutes: 15,
       location: 'Mandap / Stage',
       leadPerson: 'Photo Team & Family Wrangler',
-      notes: 'Anyone with a photo-group card stays back for quick organized family portraits',
+      notes: 'Runs in parallel with Wedding Lunch — anyone with a photo-group card stays back for quick family portraits',
       inStarterTemplate: true,
     },
     {
@@ -850,6 +854,8 @@ export const buildStarterSegments = (eventType: SubEventType, eventName?: string
     title: p.title,
     durationMinutes: p.durationMinutes,
     category: p.category,
+    runsInParallel: Boolean(p.runsInParallel),
+    offsetMinutes: p.offsetMinutes || 0,
     location: p.location || '',
     participants: p.participants || '',
     leadPerson: p.leadPerson || '',
@@ -880,4 +886,62 @@ export const formatDurationLabel = (mins: number): string => {
   const h = Math.floor(mins / 60);
   const m = mins % 60;
   return m === 0 ? `${h}h` : `${h}h ${m}m`;
+};
+
+export interface ComputedTimelineSegment extends TimelineSegment {
+  startMins: number;
+  endMins: number;
+  startLabel: string;
+  endLabel: string;
+  isParallelActive: boolean;
+}
+
+/**
+ * Computes auto-cascading start/end times for a vertical timeline, supporting
+ * overlapping / parallel blocks (with optional stagger offsetMinutes).
+ */
+export const computeTimelineSchedule = (
+  segments: TimelineSegment[],
+  startMinutes: number
+): {
+  items: ComputedTimelineSegment[];
+  endMinutes: number;
+  totalSpanMinutes: number;
+} => {
+  let cursor = startMinutes;
+  let groupStart = startMinutes;
+  let maxEnd = startMinutes;
+
+  const items: ComputedTimelineSegment[] = segments.map((seg, idx) => {
+    const dur = Math.max(1, seg.durationMinutes || 5);
+    const isParallelActive = Boolean(seg.runsInParallel && idx > 0);
+
+    let segStart: number;
+    if (isParallelActive) {
+      const offset = Math.max(0, seg.offsetMinutes || 0);
+      segStart = groupStart + offset;
+    } else {
+      groupStart = cursor;
+      segStart = cursor;
+    }
+
+    const segEnd = segStart + dur;
+    cursor = Math.max(cursor, segEnd);
+    maxEnd = Math.max(maxEnd, segEnd);
+
+    return {
+      ...seg,
+      startMins: segStart,
+      endMins: segEnd,
+      startLabel: formatMinutesTo12h(segStart),
+      endLabel: formatMinutesTo12h(segEnd),
+      isParallelActive,
+    };
+  });
+
+  return {
+    items,
+    endMinutes: maxEnd,
+    totalSpanMinutes: Math.max(0, maxEnd - startMinutes),
+  };
 };
