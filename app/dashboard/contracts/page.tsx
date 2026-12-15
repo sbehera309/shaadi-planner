@@ -212,9 +212,28 @@ export default function ContractsVaultPage() {
       }
 
       const ext = json.extracted;
-      const existingVendor = vendors.find(
-        (v) => v.name.trim().toLowerCase() === String(ext.name || '').trim().toLowerCase()
-      );
+      const normName = (s: string) =>
+        s
+          .toLowerCase()
+          .replace(/\b(llc|inc\.?|ltd\.?|co\.?|team)\b/g, '')
+          .replace(/[^a-z0-9]/g, '');
+      const scannedNorm = normName(String(ext.name || ''));
+
+      // Prefer the explicitly selected vendor in the "Link to Vendor" dropdown if chosen, otherwise match by curatedId or normalized name
+      const explicitlyLinkedVendor = linkChoice.startsWith('vendor:')
+        ? vendors.find((v) => v.id === linkChoice.slice('vendor:'.length))
+        : undefined;
+
+      const existingVendor =
+        explicitlyLinkedVendor ||
+        vendors.find(
+          (v) =>
+            (ext.curatedVendorId && v.curatedVendorId === ext.curatedVendorId) ||
+            (scannedNorm.length >= 4 &&
+              (normName(v.name) === scannedNorm ||
+                normName(v.name).includes(scannedNorm) ||
+                scannedNorm.includes(normName(v.name))))
+        );
 
       let vendorId: string;
       let vendorName: string = ext.name || title.trim() || selectedFile.name;

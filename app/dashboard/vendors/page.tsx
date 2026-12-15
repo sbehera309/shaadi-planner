@@ -315,9 +315,41 @@ function VendorsPageInner() {
     setIsModalOpen(true);
   };
 
-  const handleScanContractFile = async (file: File | null, openModalIfClosed = false) => {
+  const handleScanContractFile = async (
+    file: File | null,
+    openModalIfClosed = false,
+    targetExistingVendor?: Vendor
+  ) => {
     if (!file) return;
-    if (openModalIfClosed && !isModalOpen) {
+    const activeTarget = targetExistingVendor || editingVendor;
+    if (targetExistingVendor) {
+      setEditingVendor(targetExistingVendor);
+      setFormData({
+        name: targetExistingVendor.name,
+        category:
+          targetExistingVendor.category === 'Lighting & AV Production'
+            ? 'Choreographer & DJ'
+            : targetExistingVendor.category,
+        contactPerson: targetExistingVendor.contactPerson,
+        phone: targetExistingVendor.phone,
+        email: targetExistingVendor.email || '',
+        agreedAmount: targetExistingVendor.agreedAmount,
+        depositPaid: targetExistingVendor.depositPaid,
+        status: targetExistingVendor.status,
+        notes: targetExistingVendor.notes,
+        deliverablesString: targetExistingVendor.deliverables.join(', '),
+        quoteExpiresAt: targetExistingVendor.quoteExpiresAt || '',
+        quoteUrl: targetExistingVendor.quoteUrl || '',
+        categoryDetails: { ...(targetExistingVendor.categoryDetails || {}) },
+        eventBreakdown: targetExistingVendor.eventBreakdown
+          ? targetExistingVendor.eventBreakdown.map((e) => ({ ...e }))
+          : [],
+        addOns: targetExistingVendor.addOns
+          ? targetExistingVendor.addOns.map((a) => ({ ...a }))
+          : [],
+      });
+      setIsModalOpen(true);
+    } else if (openModalIfClosed && !isModalOpen) {
       setEditingVendor(null);
       setIsModalOpen(true);
     }
@@ -328,7 +360,7 @@ function VendorsPageInner() {
     try {
       const fd = new FormData();
       fd.append('file', file);
-      const hint = editingVendor?.category || sectionConfig?.defaultCategory || formData.category;
+      const hint = activeTarget?.category || sectionConfig?.defaultCategory || formData.category;
       if (hint) fd.append('hintCategory', hint);
 
       const res = await fetch('/api/scan-contract', {
@@ -341,12 +373,24 @@ function VendorsPageInner() {
       }
 
       const ext = json.extracted;
-      setScannedCuratedId(ext.curatedVendorId || editingVendor?.curatedVendorId);
+      setScannedCuratedId(ext.curatedVendorId || activeTarget?.curatedVendorId);
 
-      // If scanning from header and a vendor with the same name already exists, offer seamless update
-      if (!editingVendor && ext.name) {
+      // If scanning from header (no explicit target), match an existing vendor by curated ID or normalized name
+      const normName = (s: string) =>
+        s
+          .toLowerCase()
+          .replace(/\b(llc|inc\.?|ltd\.?|co\.?|team)\b/g, '')
+          .replace(/[^a-z0-9]/g, '');
+
+      if (!activeTarget && ext.name) {
+        const scannedNorm = normName(String(ext.name));
         const existingMatch = vendors.find(
-          (v) => v.name.trim().toLowerCase() === String(ext.name).trim().toLowerCase()
+          (v) =>
+            (ext.curatedVendorId && v.curatedVendorId === ext.curatedVendorId) ||
+            (scannedNorm.length >= 4 &&
+              (normName(v.name) === scannedNorm ||
+                normName(v.name).includes(scannedNorm) ||
+                scannedNorm.includes(normName(v.name))))
         );
         if (existingMatch) {
           setEditingVendor(existingMatch);
@@ -354,7 +398,7 @@ function VendorsPageInner() {
       }
 
       setFormData((prev) => ({
-        name: ext.name || prev.name,
+        name: activeTarget ? activeTarget.name : ext.name || prev.name,
         category: ext.category || prev.category,
         contactPerson: ext.contactPerson || prev.contactPerson,
         phone: ext.phone || prev.phone,
@@ -1395,26 +1439,42 @@ function VendorsPageInner() {
                                 </span>
                               )}
                             </div>
-                            <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-amber-50 text-stone-700 hover:text-amber-900 border border-stone-200 hover:border-amber-300 font-semibold text-[11px] cursor-pointer transition-colors">
-                              <Upload className="w-3 h-3" />
-                              <span>
-                                {uploadingVendorId === vendor.id
-                                  ? 'Uploading...'
-                                  : vendorContracts.length > 0
-                                  ? 'Add Another Copy'
-                                  : 'Attach Contract PDF'}
-                              </span>
-                              <input
-                                type="file"
-                                accept=".pdf,image/*,.doc,.docx"
-                                className="hidden"
-                                disabled={uploadingVendorId === vendor.id}
-                                onChange={(e) => {
-                                  handleQuickAttachContract(vendor, e.target.files?.[0] || null);
-                                  e.target.value = '';
-                                }}
-                              />
-                            </label>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 text-amber-200 font-semibold text-[11px] cursor-pointer transition-colors">
+                                <Wand2 className="w-3 h-3 text-amber-400" />
+                                <span>Scan &amp; Update from PDF</span>
+                                <input
+                                  type="file"
+                                  accept=".pdf,image/*"
+                                  className="hidden"
+                                  disabled={isScanningContract}
+                                  onChange={(e) => {
+                                    handleScanContractFile(e.target.files?.[0] || null, true, vendor);
+                                    e.target.value = '';
+                                  }}
+                                />
+                              </label>
+                              <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-amber-50 text-stone-700 hover:text-amber-900 border border-stone-200 hover:border-amber-300 font-semibold text-[11px] cursor-pointer transition-colors">
+                                <Upload className="w-3 h-3" />
+                                <span>
+                                  {uploadingVendorId === vendor.id
+                                    ? 'Uploading...'
+                                    : vendorContracts.length > 0
+                                    ? 'Attach Copy'
+                                    : 'Attach Only'}
+                                </span>
+                                <input
+                                  type="file"
+                                  accept=".pdf,image/*,.doc,.docx"
+                                  className="hidden"
+                                  disabled={uploadingVendorId === vendor.id}
+                                  onChange={(e) => {
+                                    handleQuickAttachContract(vendor, e.target.files?.[0] || null);
+                                    e.target.value = '';
+                                  }}
+                                />
+                              </label>
+                            </div>
                           </div>
                         );
                       })()}
