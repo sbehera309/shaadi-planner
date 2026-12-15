@@ -57,11 +57,10 @@ const CATEGORY_TABS: { label: string; value: string }[] = [
 
 const REGION_OPTIONS = ['All', 'NJ', 'NY', 'PA', 'CT', 'DE'] as const;
 
-type VendorSectionKey = 'catering' | 'decor' | 'dj' | 'photo' | 'coordinator' | 'other';
+type VendorSectionKey = 'catering' | 'decor' | 'dj' | 'photo' | 'makeup' | 'coordinator' | 'other';
 
 const OTHER_VENDOR_CATEGORIES: Vendor['category'][] = [
   'Pandit Ji',
-  'Bridal MUA & Hair',
   'Mehendi Artist',
   'Baraat & Farewell Transport',
   'Live Musicians (Nathswaram/Shehnai)',
@@ -106,6 +105,13 @@ const VENDOR_SECTION_CONFIG: Record<
     defaultCategory: 'Photographer & Cinematographer',
     addButtonLabel: 'Add Photo / Video Vendor',
   },
+  makeup: {
+    title: 'Bridal Hair & Makeup',
+    subtitle: 'Compare luxury South Asian bridal glam teams, multi-event look packages, saree/dupatta draping, bridal trials, and bridesmaid rates.',
+    categories: ['Bridal MUA & Hair'],
+    defaultCategory: 'Bridal MUA & Hair',
+    addButtonLabel: 'Add Hair & Makeup Vendor',
+  },
   coordinator: {
     title: 'Day Coordinators & Wedding Planners',
     subtitle: 'Compare month-of / day-of coordinators, full planners, on-site team sizes, Baraat & master timeline execution, and multi-event packages.',
@@ -115,7 +121,7 @@ const VENDOR_SECTION_CONFIG: Record<
   },
   other: {
     title: 'Other Vendors',
-    subtitle: 'Pandit Ji / Priest, Bridal Hair & Makeup, Mehendi Artist, Baraat & Vidai Cars, Live Musicians & Attire.',
+    subtitle: 'Pandit Ji / Priest, Mehendi Artist, Baraat & Vidai Cars, Live Musicians & Attire.',
     categories: OTHER_VENDOR_CATEGORIES,
     defaultCategory: 'Pandit Ji',
     addButtonLabel: 'Add Vendor',
