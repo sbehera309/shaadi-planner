@@ -43,6 +43,7 @@ export default function ContractsVaultPage() {
     activeWeddingDocId,
     isReadOnly,
     uploadContract,
+    updateContract,
     deleteContract,
     addVendor,
     updateVendor,
@@ -354,6 +355,119 @@ export default function ContractsVaultPage() {
     if (previewDoc?.contract.id === contract.id) {
       URL.revokeObjectURL(previewDoc.url);
       setPreviewDoc(null);
+    }
+  };
+
+  const handleScanStoredContract = async (contract: ContractDocument) => {
+    setActionError(null);
+    setUploadSuccess(null);
+    setLoadingId(contract.id);
+    try {
+      const { blob, url } = await fetchContractBlob({
+        contract,
+        weddingDocId: activeWeddingDocId || wedding?.id || null,
+        userUid: user?.uid || null,
+      });
+      URL.revokeObjectURL(url);
+      const file = new File([blob], contract.fileName || `${contract.title}.pdf`, {
+        type: contract.mimeType || 'application/pdf',
+      });
+
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch('/api/scan-contract', { method: 'POST', body: fd });
+      const json = await res.json();
+      if (!res.ok || !json?.extracted) {
+        throw new Error(json?.error || 'Could not scan stored contract.');
+      }
+
+      const ext = json.extracted;
+      const normName = (s: string) =>
+        s
+          .toLowerCase()
+          .replace(/\b(llc|inc\.?|ltd\.?|co\.?|team)\b/g, '')
+          .replace(/[^a-z0-9]/g, '');
+      const scannedNorm = normName(String(ext.name || ''));
+
+      const linkedVendor =
+        contract.linkedType === 'vendor' && contract.linkedId
+          ? vendors.find((v) => v.id === contract.linkedId)
+          : undefined;
+
+      const existingVendor =
+        linkedVendor ||
+        vendors.find(
+          (v) =>
+            (ext.curatedVendorId && v.curatedVendorId === ext.curatedVendorId) ||
+            (scannedNorm.length >= 4 &&
+              (normName(v.name) === scannedNorm ||
+                normName(v.name).includes(scannedNorm) ||
+                scannedNorm.includes(normName(v.name))))
+        );
+
+      let targetVendorId: string;
+      let targetVendorName: string = ext.name || contract.linkedName || contract.title;
+
+      if (existingVendor) {
+        updateVendor(existingVendor.id, {
+          category: ext.category || existingVendor.category,
+          contactPerson: ext.contactPerson || existingVendor.contactPerson,
+          phone: ext.phone || existingVendor.phone,
+          email: ext.email || existingVendor.email,
+          agreedAmount: ext.agreedAmount > 0 ? ext.agreedAmount : existingVendor.agreedAmount,
+          depositPaid: ext.depositPaid > 0 ? ext.depositPaid : existingVendor.depositPaid,
+          status: ext.status || existingVendor.status,
+          notes: ext.notes || existingVendor.notes,
+          deliverables: ext.deliverables?.length ? ext.deliverables : existingVendor.deliverables,
+          categoryDetails: { ...(existingVendor.categoryDetails || {}), ...(ext.categoryDetails || {}) },
+          eventBreakdown: ext.eventBreakdown?.length ? ext.eventBreakdown : existingVendor.eventBreakdown,
+          addOns: ext.addOns?.length ? ext.addOns : existingVendor.addOns,
+          paymentSchedule: ext.paymentSchedule?.length ? ext.paymentSchedule : existingVendor.paymentSchedule,
+        });
+        targetVendorId = existingVendor.id;
+        targetVendorName = existingVendor.name;
+      } else {
+        const created = addVendor({
+          name: targetVendorName,
+          category: ext.category || 'Wedding Planner & Coordinator',
+          contactPerson: ext.contactPerson || '',
+          phone: ext.phone || '',
+          email: ext.email || '',
+          agreedAmount: Number(ext.agreedAmount) || 0,
+          depositPaid: Number(ext.depositPaid) || 0,
+          status: ext.status || 'confirmed',
+          notes: ext.notes || '',
+          deliverables: Array.isArray(ext.deliverables) ? ext.deliverables : [],
+          categoryDetails: ext.categoryDetails || {},
+          eventBreakdown: Array.isArray(ext.eventBreakdown) ? ext.eventBreakdown : [],
+          addOns: Array.isArray(ext.addOns) ? ext.addOns : [],
+          paymentSchedule: Array.isArray(ext.paymentSchedule) && ext.paymentSchedule.length > 0 ? ext.paymentSchedule : undefined,
+          curatedVendorId: ext.curatedVendorId,
+        });
+        targetVendorId = created.id;
+      }
+
+      // Link this stored contract to the vendor if it wasn't linked yet
+      if (contract.linkedType !== 'vendor' || contract.linkedId !== targetVendorId) {
+        updateContract(contract.id, {
+          linkedType: 'vendor',
+          linkedId: targetVendorId,
+          linkedName: targetVendorName,
+          category: mapVendorCategoryToContractCategory(ext.category),
+        });
+      }
+
+      const remCount = Array.isArray(ext.paymentSchedule) ? ext.paymentSchedule.length : 0;
+      const amtText = ext.agreedAmount > 0 ? ` ($${Number(ext.agreedAmount).toLocaleString()} contract` + (ext.depositPaid > 0 ? `, $${Number(ext.depositPaid).toLocaleString()} deposit` : '') + ')' : '';
+      const remText = remCount > 0 ? ` + ${remCount} payment ${remCount === 1 ? 'reminder' : 'reminders'}` : '';
+      setUploadSuccess(
+        `Scanned "${contract.title}" → ${existingVendor ? 'updated' : 'created'} "${targetVendorName}"${amtText}${remText} in Vendors & Budget!`
+      );
+      setTimeout(() => setUploadSuccess(null), 6000);
+    } catch (err: any) {
+      setActionError(err?.message || 'Could not scan stored contract.');
+    } finally {
+      setLoadingId(null);
     }
   };
 
@@ -709,7 +823,7 @@ export default function ContractsVaultPage() {
                 </div>
 
                 <div className="flex items-center justify-between pt-2 border-t border-stone-100 gap-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     <button
                       type="button"
                       disabled={isBusy}
@@ -730,7 +844,17 @@ export default function ContractsVaultPage() {
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-semibold cursor-pointer disabled:opacity-50"
                     >
                       <Download className="w-3.5 h-3.5" />
-                      <span>Download Copy</span>
+                      <span>Download</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleScanStoredContract(contract)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                      title="Scan this already-stored contract to auto-fill/update the vendor, budget & payment reminders"
+                    >
+                      <Wand2 className="w-3.5 h-3.5 text-emerald-700" />
+                      <span>Scan &amp; Sync Vendor</span>
                     </button>
                   </div>
 

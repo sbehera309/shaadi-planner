@@ -329,7 +329,8 @@ function VendorsPageInner() {
   const handleScanContractFile = async (
     file: File | null,
     openModalIfClosed = false,
-    targetExistingVendor?: Vendor
+    targetExistingVendor?: Vendor,
+    options?: { skipAutoArchive?: boolean }
   ) => {
     if (!file) return;
     const activeTarget = targetExistingVendor || editingVendor;
@@ -369,7 +370,7 @@ function VendorsPageInner() {
     }
     setIsScanningContract(true);
     setScanBanner(null);
-    setPendingScannedFile(file);
+    setPendingScannedFile(options?.skipAutoArchive ? null : file);
 
     try {
       const fd = new FormData();
@@ -591,6 +592,26 @@ function VendorsPageInner() {
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch (err: any) {
       alert(err?.message || 'Could not open contract file.');
+    } finally {
+      setOpeningContractId(null);
+    }
+  };
+
+  const handleScanAttachedContract = async (vendor: Vendor, contract: ContractDocument) => {
+    setOpeningContractId(contract.id);
+    try {
+      const { blob, url } = await fetchContractBlob({
+        contract,
+        weddingDocId: activeWeddingDocId || wedding?.id || null,
+        userUid: user?.uid || null,
+      });
+      URL.revokeObjectURL(url);
+      const file = new File([blob], contract.fileName || `${contract.title}.pdf`, {
+        type: contract.mimeType || 'application/pdf',
+      });
+      await handleScanContractFile(file, true, vendor, { skipAutoArchive: true });
+    } catch (err: any) {
+      alert(err?.message || 'Could not load attached contract for scanning.');
     } finally {
       setOpeningContractId(null);
     }
@@ -1445,18 +1466,29 @@ function VendorsPageInner() {
                             <div className="flex items-center gap-1.5 flex-wrap">
                               {vendorContracts.length > 0 ? (
                                 vendorContracts.map((c) => (
-                                  <button
-                                    key={c.id}
-                                    type="button"
-                                    disabled={openingContractId === c.id}
-                                    onClick={() => handleOpenVendorContract(c)}
-                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 font-semibold text-[11px] cursor-pointer"
-                                    title={`Open ${c.fileName}`}
-                                  >
-                                    <FileText className="w-3 h-3 text-emerald-700 shrink-0" />
-                                    <span className="max-w-[170px] truncate">{c.title}</span>
-                                    <Download className="w-3 h-3 text-emerald-600 shrink-0" />
-                                  </button>
+                                  <div key={c.id} className="inline-flex items-center rounded-lg border border-emerald-200 bg-emerald-50 overflow-hidden">
+                                    <button
+                                      type="button"
+                                      disabled={openingContractId === c.id}
+                                      onClick={() => handleOpenVendorContract(c)}
+                                      className="inline-flex items-center gap-1.5 px-2.5 py-1 hover:bg-emerald-100 text-emerald-900 font-semibold text-[11px] cursor-pointer"
+                                      title={`Open ${c.fileName}`}
+                                    >
+                                      <FileText className="w-3 h-3 text-emerald-700 shrink-0" />
+                                      <span className="max-w-[150px] truncate">{c.title}</span>
+                                      <Download className="w-3 h-3 text-emerald-600 shrink-0" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={openingContractId === c.id || isScanningContract}
+                                      onClick={() => handleScanAttachedContract(vendor, c)}
+                                      className="inline-flex items-center gap-1 px-2 py-1 border-l border-emerald-200 bg-white/80 hover:bg-amber-100 text-amber-900 font-bold text-[10px] cursor-pointer transition-colors"
+                                      title={`Scan "${c.title}" to auto-fill ${vendor.name}'s details & payment reminders`}
+                                    >
+                                      <Wand2 className="w-3 h-3 text-amber-600" />
+                                      <span>Scan</span>
+                                    </button>
+                                  </div>
                                 ))
                               ) : (
                                 <span className="text-[11px] text-stone-400">
