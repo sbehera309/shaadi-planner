@@ -120,6 +120,11 @@ interface WeddingContextType {
     target: { type: 'budget' | 'vendor' | 'venue'; id: string },
     installment: Omit<PaymentInstallment, 'id'>
   ) => void;
+  updatePaymentInstallment: (
+    target: { type: 'budget' | 'vendor' | 'venue'; id: string },
+    installmentId: string,
+    updated: Partial<Omit<PaymentInstallment, 'id'>>
+  ) => void;
   deletePaymentInstallment: (
     target: { type: 'budget' | 'vendor' | 'venue'; id: string },
     installmentId: string
@@ -1844,6 +1849,119 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   };
 
+  const updatePaymentInstallment = (
+    target: { type: 'budget' | 'vendor' | 'venue'; id: string },
+    installmentId: string,
+    updated: Partial<Omit<PaymentInstallment, 'id'>>
+  ) => {
+    const patchList = (list?: PaymentInstallment[]) =>
+      (list || []).map((inst) => (inst.id === installmentId ? { ...inst, ...updated } : inst));
+
+    if (target.type === 'budget') {
+      const existingBudget = budgetItems.find((b) => b.id === target.id);
+      const linkedVendorId = existingBudget?.vendorId;
+
+      setBudgetItems((prev) =>
+        prev.map((b) => {
+          if (b.id !== target.id) return b;
+          const updatedInsts = patchList(b.installments);
+          const newPaid = updatedInsts.reduce((acc, inst) => acc + (Number(inst.amount) || 0), 0);
+          const newStatus: BudgetItem['status'] =
+            b.actualCost > 0 && newPaid >= b.actualCost
+              ? 'paid'
+              : newPaid > 0
+              ? 'partial'
+              : 'pending';
+          return {
+            ...b,
+            installments: updatedInsts,
+            paidAmount: newPaid,
+            status: newStatus,
+          };
+        })
+      );
+
+      if (linkedVendorId) {
+        setVendors((prev) =>
+          prev.map((v) => {
+            if (v.id !== linkedVendorId) return v;
+            const updatedInsts = patchList(v.installments);
+            const newDeposit = updatedInsts.reduce((acc, inst) => acc + (Number(inst.amount) || 0), 0);
+            return {
+              ...v,
+              installments: updatedInsts,
+              depositPaid: newDeposit,
+            };
+          })
+        );
+      }
+    } else if (target.type === 'vendor') {
+      setVendors((prev) =>
+        prev.map((v) => {
+          if (v.id !== target.id) return v;
+          const updatedInsts = patchList(v.installments);
+          const newDeposit = updatedInsts.reduce((acc, inst) => acc + (Number(inst.amount) || 0), 0);
+          return {
+            ...v,
+            installments: updatedInsts,
+            depositPaid: newDeposit,
+          };
+        })
+      );
+
+      setBudgetItems((prev) =>
+        prev.map((b) => {
+          if (b.vendorId !== target.id) return b;
+          const updatedInsts = patchList(b.installments);
+          const newPaid = updatedInsts.reduce((acc, inst) => acc + (Number(inst.amount) || 0), 0);
+          const newStatus: BudgetItem['status'] =
+            b.actualCost > 0 && newPaid >= b.actualCost
+              ? 'paid'
+              : newPaid > 0
+              ? 'partial'
+              : 'pending';
+          return {
+            ...b,
+            installments: updatedInsts,
+            paidAmount: newPaid,
+            status: newStatus,
+          };
+        })
+      );
+    } else if (target.type === 'venue') {
+      setVenues((prev) =>
+        prev.map((v) => {
+          if (v.id !== target.id) return v;
+          const updatedInsts = patchList(v.installments);
+          return {
+            ...v,
+            installments: updatedInsts,
+          };
+        })
+      );
+
+      setBudgetItems((prev) =>
+        prev.map((b) => {
+          if (b.category !== 'Venue & Catering') return b;
+          const updatedInsts = patchList(b.installments);
+          const newPaid = updatedInsts.reduce((acc, inst) => acc + (Number(inst.amount) || 0), 0);
+          const newStatus: BudgetItem['status'] =
+            b.actualCost > 0 && newPaid >= b.actualCost
+              ? 'paid'
+              : newPaid > 0
+              ? 'partial'
+              : 'pending';
+          return {
+            ...b,
+            installments: updatedInsts,
+            paidAmount: newPaid,
+            status: newStatus,
+          };
+        })
+      );
+    }
+  };
+
   const deletePaymentInstallment = (
     target: { type: 'budget' | 'vendor' | 'venue'; id: string },
     installmentId: string
@@ -2860,6 +2978,7 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         updateBudgetItem,
         deleteBudgetItem,
         addPaymentInstallment,
+        updatePaymentInstallment,
         deletePaymentInstallment,
         addVendor,
         updateVendor,

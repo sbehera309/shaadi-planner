@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Modal } from '@/components/Modal';
 import { useWedding } from '@/lib/store';
 import { PaymentInstallment, PaymentPayer, PaymentMethod } from '@/lib/types';
@@ -8,6 +8,7 @@ import {
   CreditCard,
   Plus,
   Trash2,
+  Edit2,
   Calendar,
   DollarSign,
   User,
@@ -78,7 +79,12 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   target,
   installments = [],
 }) => {
-  const { addPaymentInstallment, deletePaymentInstallment, wedding } = useWedding();
+  const {
+    addPaymentInstallment,
+    updatePaymentInstallment,
+    deletePaymentInstallment,
+    wedding,
+  } = useWedding();
   const currencySymbol = target?.currencySymbol || (wedding?.currency === 'INR' ? '₹' : '$');
 
   const [amount, setAmount] = useState<string>('');
@@ -86,8 +92,16 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   const [paidBy, setPaidBy] = useState<PaymentPayer>(target?.defaultPaidBy || 'split_50_50');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Bank Wire / ACH');
   const [referenceNote, setReferenceNote] = useState<string>('');
+  const [editingInstallmentId, setEditingInstallmentId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState<boolean>(installments.length === 0);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setEditingInstallmentId(null);
+      setShowForm(installments.length === 0);
+    }
+  }, [isOpen, target?.id]);
 
   if (!target) return null;
 
@@ -115,8 +129,39 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
   );
 
+  const resetForm = () => {
+    setEditingInstallmentId(null);
+    setAmount('');
+    setDate(new Date().toISOString().split('T')[0]);
+    setPaidBy(target?.defaultPaidBy || 'split_50_50');
+    setPaymentMethod('Bank Wire / ACH');
+    setReferenceNote('');
+    setShowForm(false);
+  };
+
+  const handleOpenNewForm = () => {
+    setEditingInstallmentId(null);
+    setAmount('');
+    setDate(new Date().toISOString().split('T')[0]);
+    setPaidBy(target?.defaultPaidBy || 'split_50_50');
+    setPaymentMethod('Bank Wire / ACH');
+    setReferenceNote('');
+    setShowForm(true);
+  };
+
+  const handleStartEdit = (inst: PaymentInstallment) => {
+    setEditingInstallmentId(inst.id);
+    setAmount(String(inst.amount ?? ''));
+    setDate(inst.date || new Date().toISOString().split('T')[0]);
+    setPaidBy(inst.paidBy || 'split_50_50');
+    setPaymentMethod(inst.paymentMethod || 'Bank Wire / ACH');
+    setReferenceNote(inst.referenceNote || '');
+    setShowForm(true);
+  };
+
   const handleQuickPayFull = () => {
     if (balanceDue > 0) {
+      setEditingInstallmentId(null);
       setAmount(balanceDue.toString());
       setShowForm(true);
     }
@@ -134,28 +179,43 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
       return;
     }
 
-    addPaymentInstallment(
-      { type: target.type, id: target.id },
-      {
-        amount: parsedAmount,
-        date,
-        paidBy,
-        paymentMethod,
-        referenceNote: referenceNote.trim() || undefined,
-        recordedAt: new Date().toISOString(),
-      }
-    );
+    if (editingInstallmentId) {
+      updatePaymentInstallment(
+        { type: target.type, id: target.id },
+        editingInstallmentId,
+        {
+          amount: parsedAmount,
+          date,
+          paidBy,
+          paymentMethod,
+          referenceNote: referenceNote.trim() || undefined,
+        }
+      );
+      setFeedbackMsg(`Updated installment to ${currencySymbol}${parsedAmount.toLocaleString()}!`);
+    } else {
+      addPaymentInstallment(
+        { type: target.type, id: target.id },
+        {
+          amount: parsedAmount,
+          date,
+          paidBy,
+          paymentMethod,
+          referenceNote: referenceNote.trim() || undefined,
+          recordedAt: new Date().toISOString(),
+        }
+      );
+      setFeedbackMsg(`Recorded installment of ${currencySymbol}${parsedAmount.toLocaleString()} successfully!`);
+    }
 
-    setFeedbackMsg(`Recorded installment of ${currencySymbol}${parsedAmount.toLocaleString()} successfully!`);
     setTimeout(() => setFeedbackMsg(null), 3000);
-
-    setAmount('');
-    setReferenceNote('');
-    setShowForm(false);
+    resetForm();
   };
 
   const handleDeleteInstallment = (installmentId: string, installmentAmount: number) => {
     if (confirm(`Remove this installment of ${currencySymbol}${installmentAmount.toLocaleString()}?`)) {
+      if (editingInstallmentId === installmentId) {
+        resetForm();
+      }
       deletePaymentInstallment({ type: target.type, id: target.id }, installmentId);
     }
   };
@@ -264,7 +324,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
               )}
               <button
                 type="button"
-                onClick={() => setShowForm(true)}
+                onClick={handleOpenNewForm}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-600 to-rose-700 hover:opacity-95 text-white font-bold text-xs shadow-xs transition-all tap-button active:scale-95 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -282,14 +342,22 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
           >
             <div className="flex items-center justify-between border-b border-amber-200/80 pb-2">
               <div className="font-bold text-stone-900 text-xs flex items-center gap-1.5">
-                <CreditCard className="w-4 h-4 text-amber-700" />
-                <span>Record New Milestone Installment</span>
+                {editingInstallmentId ? (
+                  <Edit2 className="w-4 h-4 text-amber-700" />
+                ) : (
+                  <CreditCard className="w-4 h-4 text-amber-700" />
+                )}
+                <span>
+                  {editingInstallmentId
+                    ? 'Edit Payment Installment'
+                    : 'Record New Milestone Installment'}
+                </span>
               </div>
-              {installments.length > 0 && (
+              {(installments.length > 0 || editingInstallmentId) && (
                 <button
                   type="button"
-                  onClick={() => setShowForm(false)}
-                  className="text-stone-400 hover:text-stone-600 text-xs font-semibold"
+                  onClick={resetForm}
+                  className="text-stone-400 hover:text-stone-600 text-xs font-semibold cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -399,10 +467,10 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
 
             {/* Submit / Cancel Buttons */}
             <div className="flex items-center justify-end gap-2 pt-1">
-              {installments.length > 0 && (
+              {(installments.length > 0 || editingInstallmentId) && (
                 <button
                   type="button"
-                  onClick={() => setShowForm(false)}
+                  onClick={resetForm}
                   className="px-4 py-2 rounded-xl bg-white hover:bg-stone-100 text-stone-700 font-semibold text-xs border border-stone-200 transition-colors cursor-pointer"
                 >
                   Cancel
@@ -412,7 +480,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                 type="submit"
                 className="px-5 py-2 rounded-xl bg-gradient-to-r from-amber-600 to-rose-700 hover:opacity-95 text-white font-bold text-xs shadow-md transition-all tap-button active:scale-95 cursor-pointer"
               >
-                ✓ Save Payment Installment
+                {editingInstallmentId ? '✓ Update Payment' : '✓ Save Payment Installment'}
               </button>
             </div>
           </form>
@@ -449,7 +517,11 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
               return (
                 <div
                   key={inst.id}
-                  className="p-3.5 rounded-xl bg-white border border-stone-200 shadow-2xs hover:border-amber-300 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 group"
+                  className={`p-3.5 rounded-xl bg-white border shadow-2xs transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 group ${
+                    editingInstallmentId === inst.id
+                      ? 'border-amber-500 ring-2 ring-amber-200 bg-amber-50/30'
+                      : 'border-stone-200 hover:border-amber-300'
+                  }`}
                 >
                   <div className="flex items-start gap-3">
                     <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-800 flex items-center justify-center font-bold text-xs shrink-0 border border-amber-200">
@@ -489,7 +561,16 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-end gap-2 shrink-0 self-end sm:self-center">
+                  <div className="flex items-center justify-end gap-1.5 shrink-0 self-end sm:self-center">
+                    <button
+                      type="button"
+                      onClick={() => handleStartEdit(inst)}
+                      className="flex items-center gap-1 px-2.5 py-1.5 text-stone-600 hover:text-amber-800 hover:bg-amber-50 rounded-lg border border-stone-200 hover:border-amber-300 transition-colors cursor-pointer text-[11px] font-semibold"
+                      title="Edit this installment"
+                    >
+                      <Edit2 className="w-3 h-3" />
+                      <span>Edit</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => handleDeleteInstallment(inst.id, inst.amount)}
