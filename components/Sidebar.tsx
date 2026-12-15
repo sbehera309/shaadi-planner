@@ -23,6 +23,7 @@ import {
   Music,
   Camera,
   ListOrdered,
+  ClipboardCheck,
 } from 'lucide-react';
 import { useWedding } from '@/lib/store';
 import { EditWeddingModal } from './EditWeddingModal';
@@ -45,12 +46,13 @@ const SidebarInner: React.FC<SidebarProps> = ({ isMobileOpen, onMobileClose }) =
   const [isShareModalOpen, setIsShareModalOpen] = React.useState(false);
 
   const vendorCounts = React.useMemo(() => {
-    const counts = { catering: 0, decor: 0, dj: 0, photo: 0, other: 0 };
+    const counts = { catering: 0, decor: 0, dj: 0, photo: 0, coordinator: 0, other: 0 };
     vendors.forEach((v) => {
       if (v.category === 'Catering') counts.catering++;
       else if (v.category === 'Mandap & Floral Decorator') counts.decor++;
       else if (v.category === 'Choreographer & DJ' || v.category === 'Lighting & AV Production') counts.dj++;
       else if (v.category === 'Photographer & Cinematographer') counts.photo++;
+      else if (v.category === 'Wedding Planner & Coordinator') counts.coordinator++;
       else counts.other++;
     });
     return counts;
@@ -82,6 +84,7 @@ const SidebarInner: React.FC<SidebarProps> = ({ isMobileOpen, onMobileClose }) =
         { label: 'Mandap & Decor', href: '/dashboard/vendors?section=decor', icon: Flower2, sectionKey: 'decor', badgeCount: vendorCounts.decor },
         { label: 'DJ, Lighting & AV', href: '/dashboard/vendors?section=dj', icon: Music, sectionKey: 'dj', badgeCount: vendorCounts.dj },
         { label: 'Photo & Video', href: '/dashboard/vendors?section=photo', icon: Camera, sectionKey: 'photo', badgeCount: vendorCounts.photo },
+        { label: 'Day Coordinator', href: '/dashboard/vendors?section=coordinator', icon: ClipboardCheck, sectionKey: 'coordinator', badgeCount: vendorCounts.coordinator },
         { label: 'Other Vendors', href: '/dashboard/vendors?section=other', icon: Briefcase, sectionKey: 'other', badgeCount: vendorCounts.other },
       ],
     },

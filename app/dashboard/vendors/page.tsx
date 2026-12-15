@@ -48,6 +48,7 @@ const CATEGORY_TABS: { label: string; value: string }[] = [
   { label: 'Mandap & Decor', value: 'Mandap & Floral Decorator' },
   { label: 'DJ, Lighting & AV', value: 'Choreographer & DJ' },
   { label: 'Photo & Cinema', value: 'Photographer & Cinematographer' },
+  { label: 'Day Coordinator & Planner', value: 'Wedding Planner & Coordinator' },
   { label: 'Bridal MUA & Hair', value: 'Bridal MUA & Hair' },
   { label: 'Mehendi Artist', value: 'Mehendi Artist' },
   { label: 'Pandit Ji / Priest', value: 'Pandit Ji' },
@@ -56,7 +57,7 @@ const CATEGORY_TABS: { label: string; value: string }[] = [
 
 const REGION_OPTIONS = ['All', 'NJ', 'NY', 'PA', 'CT', 'DE'] as const;
 
-type VendorSectionKey = 'catering' | 'decor' | 'dj' | 'photo' | 'other';
+type VendorSectionKey = 'catering' | 'decor' | 'dj' | 'photo' | 'coordinator' | 'other';
 
 const OTHER_VENDOR_CATEGORIES: Vendor['category'][] = [
   'Pandit Ji',
@@ -65,7 +66,6 @@ const OTHER_VENDOR_CATEGORIES: Vendor['category'][] = [
   'Baraat & Farewell Transport',
   'Live Musicians (Nathswaram/Shehnai)',
   'Trousseau / Attire',
-  'Wedding Planner & Coordinator',
 ];
 
 const VENDOR_SECTION_CONFIG: Record<
@@ -106,9 +106,16 @@ const VENDOR_SECTION_CONFIG: Record<
     defaultCategory: 'Photographer & Cinematographer',
     addButtonLabel: 'Add Photo / Video Vendor',
   },
+  coordinator: {
+    title: 'Day Coordinators & Wedding Planners',
+    subtitle: 'Compare month-of / day-of coordinators, full planners, on-site team sizes, Baraat & master timeline execution, and multi-event packages.',
+    categories: ['Wedding Planner & Coordinator'],
+    defaultCategory: 'Wedding Planner & Coordinator',
+    addButtonLabel: 'Add Day Coordinator',
+  },
   other: {
     title: 'Other Vendors',
-    subtitle: 'Pandit Ji / Priest, Bridal Hair & Makeup, Mehendi Artist, Baraat & Vidai Cars, Live Musicians, Attire & Planners.',
+    subtitle: 'Pandit Ji / Priest, Bridal Hair & Makeup, Mehendi Artist, Baraat & Vidai Cars, Live Musicians & Attire.',
     categories: OTHER_VENDOR_CATEGORIES,
     defaultCategory: 'Pandit Ji',
     addButtonLabel: 'Add Vendor',
@@ -1508,7 +1515,7 @@ function VendorsPageInner() {
                 <option value="Pandit Ji">Pandit Ji / Priest / Officiant</option>
                 <option value="Baraat & Farewell Transport">Baraat & Farewell Transport (Horse / Ghodi / Car)</option>
                 <option value="Live Musicians (Nathswaram/Shehnai)">Live Musicians (Shehnai / Nadaswaram)</option>
-                <option value="Wedding Planner & Coordinator">Wedding Planner & Coordinator</option>
+                <option value="Wedding Planner & Coordinator">Day Coordinator / Wedding Planner</option>
                 <option value="Trousseau / Attire">Trousseau & Attire Designer</option>
               </select>
             </div>
