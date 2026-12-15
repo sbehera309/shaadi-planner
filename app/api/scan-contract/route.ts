@@ -268,7 +268,8 @@ function subtractDaysFromIso(isoDate: string, days: number): string {
 function extractPaymentScheduleFromText(
   text: string,
   agreedAmount: number,
-  depositPaid: number
+  depositPaid: number,
+  fallbackWeddingDate?: string
 ): PaymentMilestone[] {
   const milestones: PaymentMilestone[] = [];
   const seenKeys = new Set<string>();
@@ -297,7 +298,7 @@ function extractPaymentScheduleFromText(
     }
   }
 
-  // Pattern 2: Generic lines with "due" + date + dollar amount
+  // Pattern 2a: Date before dollar amount ("due 08/04/2027 ... $2,570")
   if (milestones.length === 0) {
     const dueLineRegex =
       /(?:retainer|deposit|installment|milestone|final\s+balance|balance\s+due|payment)[^\n]{0,60}?(?:on|by|due)?\s*([A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}[./-]\d{1,2}[./-]\d{2,4})[^\n]{0,40}?\$\s*([0-9,]+(?:\.[0-9]{2})?)/gi;
@@ -324,28 +325,87 @@ function extractPaymentScheduleFromText(
     }
   }
 
-  // Pattern 3: Relative balance due ("Balance due 30 days prior to event date") + Event Date
-  if (milestones.length === 0 && agreedAmount > 0) {
-    const balanceDaysMatch = text.match(
-      /balance\s+(?:payment\s+)?(?:is\s+)?due\s+(\d{1,3})\s+days?\s+(?:prior|before)/i
+  // Pattern 2b: Dollar amount before date ("$2,500 due on July 1, 2027" or "$3,000 due by 08/03/2027")
+  if (milestones.length === 0) {
+    const amtBeforeDateRegex =
+      /\$\s*([0-9,]+(?:\.[0-9]{2})?)[^\n]{0,50}?(?:due|payable|by|on)[^\n]{0,20}?([A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}[./-]\d{1,2}[./-]\d{2,4})/gi;
+    while ((match = amtBeforeDateRegex.exec(text)) !== null) {
+      const amt = parseDollar(match[1]);
+      const iso = parseFlexibleDate(match[2]);
+      const key = `${iso}|${amt}`;
+      if (iso && amt > 0 && !seenKeys.has(key)) {
+        seenKeys.add(key);
+        idx++;
+        milestones.push({
+          id: `ms-scan-${baseTs}-${idx}`,
+          label: idx === 1 ? 'Scheduled Payment #1' : `Scheduled Payment #${idx}`,
+          amount: amt,
+          dueDate: iso,
+          status: 'scheduled',
+          paidBy: 'split_50_50',
+        });
+      }
+    }
+  }
+
+  // Resolve event date from contract text OR couple's weddingDate hint
+  const eventDateMatch =
+    text.match(
+      /(?:EVENT\s+DATE|WEDDING\s+DATE|DATE\s+OF\s+EVENT)[^\n0-9A-Za-z]*(\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|[A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{4})/i
+    ) ||
+    text.match(
+      /((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+202\d)/i
     );
-    const eventDateMatch = text.match(
-      /EVENT\s+DATE[^\n0-9A-Za-z]*(\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|[A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{4})/i
+  const resolvedEventIso =
+    (eventDateMatch ? parseFlexibleDate(eventDateMatch[1].replace(/(st|nd|rd|th)/i, '')) : '') ||
+    (fallbackWeddingDate && /^\d{4}-\d{2}-\d{2}$/.test(fallbackWeddingDate)
+      ? fallbackWeddingDate
+      : '');
+
+  // Pattern 3: Relative balance due ("30 days prior", "2 weeks before", "1 month prior")
+  if (milestones.length === 0 && agreedAmount > 0 && resolvedEventIso) {
+    const relDaysMatch = text.match(
+      /(?:balance|final\s+payment|remaining)[^\n]{0,45}?(\d{1,3})\s+(days?|weeks?|months?)\s+(?:prior|before)/i
     );
-    if (balanceDaysMatch && eventDateMatch) {
-      const daysPrior = parseInt(balanceDaysMatch[1], 10);
-      const eventIso = parseFlexibleDate(eventDateMatch[1]);
-      const dueIso = eventIso ? subtractDaysFromIso(eventIso, daysPrior) : '';
+    if (relDaysMatch) {
+      const qty = parseInt(relDaysMatch[1], 10);
+      const unit = relDaysMatch[2].toLowerCase();
+      const daysPrior = unit.startsWith('week')
+        ? qty * 7
+        : unit.startsWith('month')
+        ? qty * 30
+        : qty;
+      const dueIso = subtractDaysFromIso(resolvedEventIso, daysPrior);
       const remaining = Math.max(0, agreedAmount - depositPaid);
       if (dueIso && remaining > 0) {
         milestones.push({
           id: `ms-scan-${baseTs}-bal`,
-          label: `Final Balance (Due ${daysPrior}d prior)`,
+          label: `Final Balance (Due ${qty} ${unit} prior)`,
           amount: remaining,
           dueDate: dueIso,
           status: 'scheduled',
           paidBy: 'split_50_50',
-          notes: `Auto-calculated ${daysPrior} days before ${eventIso}`,
+          notes: `Calculated ${qty} ${unit} before ${resolvedEventIso}`,
+        });
+      }
+    }
+  }
+
+  // Pattern 4: Fallback — if contract has a remaining balance > 0 and we know the wedding date,
+  // create a default Final Balance reminder 30 days prior so the user never misses a vendor payment!
+  if (milestones.length === 0 && agreedAmount > 0 && resolvedEventIso) {
+    const remaining = Math.max(0, agreedAmount - depositPaid);
+    if (remaining > 0) {
+      const dueIso = subtractDaysFromIso(resolvedEventIso, 30);
+      if (dueIso) {
+        milestones.push({
+          id: `ms-scan-${baseTs}-default-bal`,
+          label: 'Final Balance Payment',
+          amount: remaining,
+          dueDate: dueIso,
+          status: 'scheduled',
+          paidBy: 'split_50_50',
+          notes: `Default reminder (30 days before ${resolvedEventIso}) — adjust due date if needed`,
         });
       }
     }
@@ -354,12 +414,12 @@ function extractPaymentScheduleFromText(
   // Label the final milestone cleanly if there are 2+ milestones
   if (milestones.length >= 2) {
     const last = milestones[milestones.length - 1];
-    if (last.label.startsWith('Installment')) {
+    if (last.label.startsWith('Installment') || last.label.startsWith('Scheduled Payment')) {
       last.label = 'Final Balance Payment';
     }
   }
 
-  // If the first milestone equals depositPaid and depositPaid > 0, check if there's a late fee note
+  // Add late fee note if present
   const lateFeeMatch = text.match(/\$\d+\s+late\s+fee/i);
   if (lateFeeMatch && milestones.length > 0) {
     const last = milestones[milestones.length - 1];
@@ -421,7 +481,8 @@ function detectCategoryFromText(text: string, hintCategory?: string): Vendor['ca
 function deterministicParseContract(
   text: string,
   fileName: string,
-  hintCategory?: string
+  hintCategory?: string,
+  weddingDate?: string
 ): ScannedVendorPayload {
   const lower = text.toLowerCase();
 
@@ -572,7 +633,7 @@ function deterministicParseContract(
   }
 
   const isSignedContract = /contract\s+agreement|retainer|non-refundable|signatures/i.test(text);
-  const paymentSchedule = extractPaymentScheduleFromText(text, agreedAmount, depositPaid);
+  const paymentSchedule = extractPaymentScheduleFromText(text, agreedAmount, depositPaid, weddingDate);
 
   return {
     name,
@@ -697,6 +758,7 @@ export async function POST(request: NextRequest) {
     let fileName = 'contract.pdf';
     let mimeType = 'application/pdf';
     let hintCategory: string | undefined;
+    let weddingDate: string | undefined;
     let extractedText = '';
     let base64 = '';
 
@@ -706,10 +768,12 @@ export async function POST(request: NextRequest) {
       fileName = String(body?.fileName || 'contract.pdf');
       mimeType = String(body?.mimeType || 'application/pdf');
       hintCategory = String(body?.hintCategory || '').trim() || undefined;
+      weddingDate = String(body?.weddingDate || '').trim() || undefined;
     } else {
       const formData = await request.formData();
       const file = formData.get('file');
       hintCategory = String(formData.get('hintCategory') || '').trim() || undefined;
+      weddingDate = String(formData.get('weddingDate') || '').trim() || undefined;
 
       if (!file || !(file instanceof File)) {
         return NextResponse.json({ error: 'No contract file provided.' }, { status: 400 });
@@ -741,7 +805,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const fallbackParsed = deterministicParseContract(extractedText, fileName, hintCategory);
+    const fallbackParsed = deterministicParseContract(extractedText, fileName, hintCategory, weddingDate);
 
     // 2. Try AI extraction (Gemini direct first, then Vercel AI Gateway)
     let aiRaw = await tryGeminiDirectExtraction({

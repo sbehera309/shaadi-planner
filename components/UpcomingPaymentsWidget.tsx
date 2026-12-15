@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useWedding } from '@/lib/store';
 import { PaymentMilestone } from '@/lib/types';
 import {
@@ -44,9 +44,10 @@ const getDaysUntil = (dateStr: string): number => {
 
 export const UpcomingPaymentsWidget: React.FC<UpcomingPaymentsWidgetProps> = ({
   onOpenContractModal,
-  maxItems = 4,
+  maxItems = 6,
 }) => {
   const { venues, budgetItems, vendors, saveContractAndSchedule } = useWedding();
+  const [showAll, setShowAll] = useState(false);
 
   const upcomingList = useMemo(() => {
     const items: AggregatedMilestone[] = [];
@@ -117,7 +118,7 @@ export const UpcomingPaymentsWidget: React.FC<UpcomingPaymentsWidgetProps> = ({
 
   if (upcomingList.length === 0) return null;
 
-  const visibleItems = upcomingList.slice(0, maxItems);
+  const visibleItems = showAll ? upcomingList : upcomingList.slice(0, maxItems);
 
   const handleQuickMarkPaid = (item: AggregatedMilestone) => {
     const todayIso = new Date().toISOString().split('T')[0];
@@ -146,10 +147,19 @@ export const UpcomingPaymentsWidget: React.FC<UpcomingPaymentsWidgetProps> = ({
               Upcoming Payment Reminders ({upcomingList.length})
             </h3>
             <p className="text-[11px] text-stone-500">
-              Stay ahead of venue & vendor installment due dates
+              Stay ahead of venue &amp; vendor installment due dates
             </p>
           </div>
         </div>
+        {upcomingList.length > maxItems && (
+          <button
+            type="button"
+            onClick={() => setShowAll((prev) => !prev)}
+            className="text-xs font-bold text-amber-800 hover:underline cursor-pointer shrink-0"
+          >
+            {showAll ? 'Show Less' : `View All (${upcomingList.length})`}
+          </button>
+        )}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

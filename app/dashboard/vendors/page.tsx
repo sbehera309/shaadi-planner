@@ -375,7 +375,11 @@ function VendorsPageInner() {
 
     try {
       const hint = activeTarget?.category || sectionConfig?.defaultCategory || formData.category;
-      const json = await scanContractViaApi({ file, hintCategory: hint });
+      const json = await scanContractViaApi({
+        file,
+        hintCategory: hint,
+        weddingDate: wedding?.endDate || wedding?.startDate,
+      });
       const ext = json.extracted;
       setScannedCuratedId(ext.curatedVendorId || activeTarget?.curatedVendorId);
 
@@ -427,10 +431,21 @@ function VendorsPageInner() {
             : prev.eventBreakdown,
         addOns:
           Array.isArray(ext.addOns) && ext.addOns.length > 0 ? ext.addOns : prev.addOns,
-        paymentSchedule:
-          Array.isArray(ext.paymentSchedule) && ext.paymentSchedule.length > 0
+        paymentSchedule: (() => {
+          const incoming: PaymentMilestone[] = Array.isArray(ext.paymentSchedule)
             ? ext.paymentSchedule
-            : prev.paymentSchedule,
+            : [];
+          if (incoming.length === 0) return prev.paymentSchedule;
+          if (prev.paymentSchedule.length === 0) return incoming;
+          const merged = [...prev.paymentSchedule];
+          for (const ms of incoming) {
+            const exists = merged.some(
+              (m) => m.dueDate === ms.dueDate && Math.abs((m.amount || 0) - (ms.amount || 0)) < 1
+            );
+            if (!exists) merged.push(ms);
+          }
+          return merged;
+        })(),
       }));
 
       const reminderCount = Array.isArray(ext.paymentSchedule) ? ext.paymentSchedule.length : 0;

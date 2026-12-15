@@ -194,6 +194,24 @@ export default function ContractsVaultPage() {
     }
   };
 
+  const mergePaymentSchedules = (
+    existing?: Array<{ id: string; label: string; amount: number; dueDate: string; status: 'scheduled' | 'paid'; paidDate?: string; paidBy: any; paymentMethod?: any; notes?: string }>,
+    incoming?: Array<{ id: string; label: string; amount: number; dueDate: string; status: 'scheduled' | 'paid'; paidDate?: string; paidBy: any; paymentMethod?: any; notes?: string }>
+  ) => {
+    const base = Array.isArray(existing) ? [...existing] : [];
+    const added: typeof base = [];
+    for (const ms of Array.isArray(incoming) ? incoming : []) {
+      const alreadyExists = base.some(
+        (m) => m.dueDate === ms.dueDate && Math.abs((m.amount || 0) - (ms.amount || 0)) < 1
+      );
+      if (!alreadyExists) {
+        base.push(ms);
+        added.push(ms);
+      }
+    }
+    return { merged: base, addedCount: added.length };
+  };
+
   const handleScanAndSetupVendor = async () => {
     if (!selectedFile) {
       setUploadError('Please select a contract PDF or image first.');
@@ -205,7 +223,10 @@ export default function ContractsVaultPage() {
     setUploadSuccess(null);
 
     try {
-      const json = await scanContractViaApi({ file: selectedFile });
+      const json = await scanContractViaApi({
+        file: selectedFile,
+        weddingDate: wedding?.endDate || wedding?.startDate,
+      });
       const ext = json.extracted;
       const normName = (s: string) =>
         s
@@ -233,7 +254,13 @@ export default function ContractsVaultPage() {
       let vendorId: string;
       let vendorName: string = ext.name || title.trim() || selectedFile.name;
 
+      let addedReminderCount = 0;
       if (existingVendor) {
+        const { merged, addedCount } = mergePaymentSchedules(
+          existingVendor.paymentSchedule,
+          ext.paymentSchedule
+        );
+        addedReminderCount = addedCount;
         updateVendor(existingVendor.id, {
           category: ext.category || existingVendor.category,
           contactPerson: ext.contactPerson || existingVendor.contactPerson,
@@ -247,11 +274,12 @@ export default function ContractsVaultPage() {
           categoryDetails: { ...(existingVendor.categoryDetails || {}), ...(ext.categoryDetails || {}) },
           eventBreakdown: ext.eventBreakdown?.length ? ext.eventBreakdown : existingVendor.eventBreakdown,
           addOns: ext.addOns?.length ? ext.addOns : existingVendor.addOns,
-          paymentSchedule: ext.paymentSchedule?.length ? ext.paymentSchedule : existingVendor.paymentSchedule,
+          paymentSchedule: merged.length > 0 ? merged : existingVendor.paymentSchedule,
         });
         vendorId = existingVendor.id;
         vendorName = existingVendor.name;
       } else {
+        addedReminderCount = Array.isArray(ext.paymentSchedule) ? ext.paymentSchedule.length : 0;
         const created = addVendor({
           name: vendorName,
           category: ext.category || 'Wedding Planner & Coordinator',
@@ -284,8 +312,7 @@ export default function ContractsVaultPage() {
       });
 
       const amtText = ext.agreedAmount > 0 ? ` ($${Number(ext.agreedAmount).toLocaleString()} contract` + (ext.depositPaid > 0 ? `, $${Number(ext.depositPaid).toLocaleString()} deposit` : '') + ')' : '';
-      const remCount = Array.isArray(ext.paymentSchedule) ? ext.paymentSchedule.length : 0;
-      const remText = remCount > 0 ? ` + ${remCount} payment ${remCount === 1 ? 'reminder' : 'reminders'}` : '';
+      const remText = addedReminderCount > 0 ? ` + ${addedReminderCount} new payment ${addedReminderCount === 1 ? 'reminder' : 'reminders'}` : '';
       setUploadSuccess(
         `Scanned & ${existingVendor ? 'updated' : 'created'} "${vendorName}"${amtText}${remText} in Vendors + Budget & Payments, and archived the contract copy!`
       );
@@ -367,7 +394,10 @@ export default function ContractsVaultPage() {
         type: contract.mimeType || 'application/pdf',
       });
 
-      const json = await scanContractViaApi({ file });
+      const json = await scanContractViaApi({
+        file,
+        weddingDate: wedding?.endDate || wedding?.startDate,
+      });
       const ext = json.extracted;
       const normName = (s: string) =>
         s
@@ -395,7 +425,13 @@ export default function ContractsVaultPage() {
       let targetVendorId: string;
       let targetVendorName: string = ext.name || contract.linkedName || contract.title;
 
+      let addedReminderCount = 0;
       if (existingVendor) {
+        const { merged, addedCount } = mergePaymentSchedules(
+          existingVendor.paymentSchedule,
+          ext.paymentSchedule
+        );
+        addedReminderCount = addedCount;
         updateVendor(existingVendor.id, {
           category: ext.category || existingVendor.category,
           contactPerson: ext.contactPerson || existingVendor.contactPerson,
@@ -409,11 +445,12 @@ export default function ContractsVaultPage() {
           categoryDetails: { ...(existingVendor.categoryDetails || {}), ...(ext.categoryDetails || {}) },
           eventBreakdown: ext.eventBreakdown?.length ? ext.eventBreakdown : existingVendor.eventBreakdown,
           addOns: ext.addOns?.length ? ext.addOns : existingVendor.addOns,
-          paymentSchedule: ext.paymentSchedule?.length ? ext.paymentSchedule : existingVendor.paymentSchedule,
+          paymentSchedule: merged.length > 0 ? merged : existingVendor.paymentSchedule,
         });
         targetVendorId = existingVendor.id;
         targetVendorName = existingVendor.name;
       } else {
+        addedReminderCount = Array.isArray(ext.paymentSchedule) ? ext.paymentSchedule.length : 0;
         const created = addVendor({
           name: targetVendorName,
           category: ext.category || 'Wedding Planner & Coordinator',
@@ -444,9 +481,8 @@ export default function ContractsVaultPage() {
         });
       }
 
-      const remCount = Array.isArray(ext.paymentSchedule) ? ext.paymentSchedule.length : 0;
       const amtText = ext.agreedAmount > 0 ? ` ($${Number(ext.agreedAmount).toLocaleString()} contract` + (ext.depositPaid > 0 ? `, $${Number(ext.depositPaid).toLocaleString()} deposit` : '') + ')' : '';
-      const remText = remCount > 0 ? ` + ${remCount} payment ${remCount === 1 ? 'reminder' : 'reminders'}` : '';
+      const remText = addedReminderCount > 0 ? ` + ${addedReminderCount} new payment ${addedReminderCount === 1 ? 'reminder' : 'reminders'}` : '';
       setUploadSuccess(
         `Scanned "${contract.title}" → ${existingVendor ? 'updated' : 'created'} "${targetVendorName}"${amtText}${remText} in Vendors & Budget!`
       );

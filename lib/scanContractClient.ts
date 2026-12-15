@@ -5,13 +5,14 @@ const VERCEL_SAFE_UPLOAD_BYTES = 3.5 * 1024 * 1024; // Stay safely under Vercel'
 export async function scanContractViaApi(params: {
   file: File;
   hintCategory?: string;
+  weddingDate?: string;
 }): Promise<{
   success: boolean;
   engine?: string;
   warning?: string;
   extracted: any;
 }> {
-  const { file, hintCategory } = params;
+  const { file, hintCategory, weddingDate } = params;
   const isPdf =
     file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
 
@@ -41,6 +42,7 @@ export async function scanContractViaApi(params: {
         fileName: file.name,
         mimeType: file.type || 'application/pdf',
         hintCategory: hintCategory || undefined,
+        weddingDate: weddingDate || undefined,
       }),
     });
   } else if (file.size > VERCEL_SAFE_UPLOAD_BYTES) {
@@ -51,6 +53,7 @@ export async function scanContractViaApi(params: {
     const fd = new FormData();
     fd.append('file', file);
     if (hintCategory) fd.append('hintCategory', hintCategory);
+    if (weddingDate) fd.append('weddingDate', weddingDate);
     res = await fetch('/api/scan-contract', {
       method: 'POST',
       body: fd,
