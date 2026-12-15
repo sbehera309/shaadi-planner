@@ -379,6 +379,8 @@ function VendorsPageInner() {
         file,
         hintCategory: hint,
         weddingDate: wedding?.endDate || wedding?.startDate,
+        existingAgreedAmount: activeTarget?.agreedAmount || formData.agreedAmount || undefined,
+        existingDepositPaid: activeTarget?.depositPaid || formData.depositPaid || undefined,
       });
       const ext = json.extracted;
       setScannedCuratedId(ext.curatedVendorId || activeTarget?.curatedVendorId);

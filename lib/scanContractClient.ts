@@ -6,13 +6,15 @@ export async function scanContractViaApi(params: {
   file: File;
   hintCategory?: string;
   weddingDate?: string;
+  existingAgreedAmount?: number;
+  existingDepositPaid?: number;
 }): Promise<{
   success: boolean;
   engine?: string;
   warning?: string;
   extracted: any;
 }> {
-  const { file, hintCategory, weddingDate } = params;
+  const { file, hintCategory, weddingDate, existingAgreedAmount, existingDepositPaid } = params;
   const isPdf =
     file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
 
@@ -43,6 +45,8 @@ export async function scanContractViaApi(params: {
         mimeType: file.type || 'application/pdf',
         hintCategory: hintCategory || undefined,
         weddingDate: weddingDate || undefined,
+        existingAgreedAmount: existingAgreedAmount || undefined,
+        existingDepositPaid: existingDepositPaid || undefined,
       }),
     });
   } else if (file.size > VERCEL_SAFE_UPLOAD_BYTES) {
@@ -54,6 +58,8 @@ export async function scanContractViaApi(params: {
     fd.append('file', file);
     if (hintCategory) fd.append('hintCategory', hintCategory);
     if (weddingDate) fd.append('weddingDate', weddingDate);
+    if (existingAgreedAmount) fd.append('existingAgreedAmount', String(existingAgreedAmount));
+    if (existingDepositPaid) fd.append('existingDepositPaid', String(existingDepositPaid));
     res = await fetch('/api/scan-contract', {
       method: 'POST',
       body: fd,

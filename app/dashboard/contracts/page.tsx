@@ -223,9 +223,14 @@ export default function ContractsVaultPage() {
     setUploadSuccess(null);
 
     try {
+      const explicitlyLinkedVendorBefore = linkChoice.startsWith('vendor:')
+        ? vendors.find((v) => v.id === linkChoice.slice('vendor:'.length))
+        : undefined;
       const json = await scanContractViaApi({
         file: selectedFile,
         weddingDate: wedding?.endDate || wedding?.startDate,
+        existingAgreedAmount: explicitlyLinkedVendorBefore?.agreedAmount,
+        existingDepositPaid: explicitlyLinkedVendorBefore?.depositPaid,
       });
       const ext = json.extracted;
       const normName = (s: string) =>
@@ -394,9 +399,15 @@ export default function ContractsVaultPage() {
         type: contract.mimeType || 'application/pdf',
       });
 
+      const linkedVendorBefore =
+        contract.linkedType === 'vendor' && contract.linkedId
+          ? vendors.find((v) => v.id === contract.linkedId)
+          : undefined;
       const json = await scanContractViaApi({
         file,
         weddingDate: wedding?.endDate || wedding?.startDate,
+        existingAgreedAmount: linkedVendorBefore?.agreedAmount,
+        existingDepositPaid: linkedVendorBefore?.depositPaid,
       });
       const ext = json.extracted;
       const normName = (s: string) =>
