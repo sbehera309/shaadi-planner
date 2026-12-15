@@ -31,6 +31,7 @@ import {
   Building2,
   Briefcase,
   X,
+  Wand2,
 } from 'lucide-react';
 
 export default function ContractsVaultPage() {
@@ -43,6 +44,8 @@ export default function ContractsVaultPage() {
     isReadOnly,
     uploadContract,
     deleteContract,
+    addVendor,
+    updateVendor,
   } = useWedding();
   const { user } = useAuth();
 
@@ -55,6 +58,7 @@ export default function ContractsVaultPage() {
   const [notes, setNotes] = useState('');
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [isScanningAndSettingUp, setIsScanningAndSettingUp] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadSuccess, setUploadSuccess] = useState<string | null>(null);
 
@@ -185,6 +189,98 @@ export default function ContractsVaultPage() {
       setUploadError(err?.message || 'Failed to save contract.');
     } finally {
       setIsUploading(false);
+    }
+  };
+
+  const handleScanAndSetupVendor = async () => {
+    if (!selectedFile) {
+      setUploadError('Please select a contract PDF or image first.');
+      return;
+    }
+
+    setIsScanningAndSettingUp(true);
+    setUploadError(null);
+    setUploadSuccess(null);
+
+    try {
+      const fd = new FormData();
+      fd.append('file', selectedFile);
+      const res = await fetch('/api/scan-contract', { method: 'POST', body: fd });
+      const json = await res.json();
+      if (!res.ok || !json?.extracted) {
+        throw new Error(json?.error || 'Could not scan contract.');
+      }
+
+      const ext = json.extracted;
+      const existingVendor = vendors.find(
+        (v) => v.name.trim().toLowerCase() === String(ext.name || '').trim().toLowerCase()
+      );
+
+      let vendorId: string;
+      let vendorName: string = ext.name || title.trim() || selectedFile.name;
+
+      if (existingVendor) {
+        updateVendor(existingVendor.id, {
+          category: ext.category || existingVendor.category,
+          contactPerson: ext.contactPerson || existingVendor.contactPerson,
+          phone: ext.phone || existingVendor.phone,
+          email: ext.email || existingVendor.email,
+          agreedAmount: ext.agreedAmount > 0 ? ext.agreedAmount : existingVendor.agreedAmount,
+          depositPaid: ext.depositPaid > 0 ? ext.depositPaid : existingVendor.depositPaid,
+          status: ext.status || existingVendor.status,
+          notes: ext.notes || existingVendor.notes,
+          deliverables: ext.deliverables?.length ? ext.deliverables : existingVendor.deliverables,
+          categoryDetails: { ...(existingVendor.categoryDetails || {}), ...(ext.categoryDetails || {}) },
+          eventBreakdown: ext.eventBreakdown?.length ? ext.eventBreakdown : existingVendor.eventBreakdown,
+          addOns: ext.addOns?.length ? ext.addOns : existingVendor.addOns,
+        });
+        vendorId = existingVendor.id;
+        vendorName = existingVendor.name;
+      } else {
+        const created = addVendor({
+          name: vendorName,
+          category: ext.category || 'Wedding Planner & Coordinator',
+          contactPerson: ext.contactPerson || '',
+          phone: ext.phone || '',
+          email: ext.email || '',
+          agreedAmount: Number(ext.agreedAmount) || 0,
+          depositPaid: Number(ext.depositPaid) || 0,
+          status: ext.status || 'confirmed',
+          notes: ext.notes || '',
+          deliverables: Array.isArray(ext.deliverables) ? ext.deliverables : [],
+          categoryDetails: ext.categoryDetails || {},
+          eventBreakdown: Array.isArray(ext.eventBreakdown) ? ext.eventBreakdown : [],
+          addOns: Array.isArray(ext.addOns) ? ext.addOns : [],
+          curatedVendorId: ext.curatedVendorId,
+        });
+        vendorId = created.id;
+      }
+
+      const mappedCat = mapVendorCategoryToContractCategory(ext.category);
+      await uploadContract({
+        file: selectedFile,
+        title: title.trim() || `${vendorName} — Signed Contract`,
+        category: mappedCat,
+        linkedType: 'vendor',
+        linkedId: vendorId,
+        linkedName: vendorName,
+        notes: notes.trim() || (ext.notes ? String(ext.notes).slice(0, 200) : undefined),
+      });
+
+      const amtText = ext.agreedAmount > 0 ? ` ($${Number(ext.agreedAmount).toLocaleString()} contract` + (ext.depositPaid > 0 ? `, $${Number(ext.depositPaid).toLocaleString()} deposit` : '') + ')' : '';
+      setUploadSuccess(
+        `Scanned & ${existingVendor ? 'updated' : 'created'} "${vendorName}"${amtText} in Vendors + Budget & Payments, and archived the contract copy!`
+      );
+      setSelectedFile(null);
+      setTitle('');
+      setNotes('');
+      setLinkChoice('general');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      setTimeout(() => setUploadSuccess(null), 6000);
+    } catch (err: any) {
+      setUploadError(err?.message || 'Failed to scan and set up vendor.');
+    } finally {
+      setIsScanningAndSettingUp(false);
     }
   };
 
@@ -417,23 +513,44 @@ export default function ContractsVaultPage() {
               className="w-full px-3 py-2 rounded-xl border border-stone-300 focus:outline-hidden focus:ring-2 focus:ring-amber-500"
             />
           </div>
-          <button
-            type="submit"
-            disabled={isUploading || !selectedFile}
-            className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-600 to-rose-700 hover:opacity-95 disabled:opacity-50 text-white font-bold text-xs shadow-sm flex items-center justify-center gap-2 shrink-0 cursor-pointer"
-          >
-            {isUploading ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Saving to Vault...</span>
-              </>
-            ) : (
-              <>
-                <Paperclip className="w-4 h-4" />
-                <span>Save Contract Copy</span>
-              </>
-            )}
-          </button>
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            <button
+              type="button"
+              disabled={isUploading || isScanningAndSettingUp || !selectedFile}
+              onClick={handleScanAndSetupVendor}
+              className="px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:opacity-50 text-amber-200 font-bold text-xs shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+              title="Automatically scan this contract to create/update the vendor & budget entry AND save the copy here"
+            >
+              {isScanningAndSettingUp ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Scanning...</span>
+                </>
+              ) : (
+                <>
+                  <Wand2 className="w-4 h-4 text-amber-400" />
+                  <span>Scan &amp; Auto-Setup Vendor</span>
+                </>
+              )}
+            </button>
+            <button
+              type="submit"
+              disabled={isUploading || isScanningAndSettingUp || !selectedFile}
+              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-600 to-rose-700 hover:opacity-95 disabled:opacity-50 text-white font-bold text-xs shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+            >
+              {isUploading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Saving to Vault...</span>
+                </>
+              ) : (
+                <>
+                  <Paperclip className="w-4 h-4" />
+                  <span>Save Copy Only</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
 
         {uploadError && (

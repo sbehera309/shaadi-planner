@@ -47,6 +47,8 @@ import {
   FileText,
   Upload,
   Download,
+  Loader2,
+  Wand2,
 } from 'lucide-react';
 import { RecordPaymentModal } from '@/components/RecordPaymentModal';
 
@@ -159,6 +161,10 @@ function VendorsPageInner() {
   const { user } = useAuth();
   const [uploadingVendorId, setUploadingVendorId] = useState<string | null>(null);
   const [openingContractId, setOpeningContractId] = useState<string | null>(null);
+  const [isScanningContract, setIsScanningContract] = useState(false);
+  const [scanBanner, setScanBanner] = useState<{ type: 'success' | 'warning' | 'error'; text: string } | null>(null);
+  const [pendingScannedFile, setPendingScannedFile] = useState<File | null>(null);
+  const [scannedCuratedId, setScannedCuratedId] = useState<string | undefined>(undefined);
   const [activeTab, setActiveTab] = useState<'directory' | 'my_vendors'>('directory');
 
   // Directory Filters
@@ -261,6 +267,9 @@ function VendorsPageInner() {
 
   const handleOpenAdd = () => {
     setEditingVendor(null);
+    setPendingScannedFile(null);
+    setScannedCuratedId(undefined);
+    setScanBanner(null);
     setFormData({
       name: '',
       category: sectionConfig?.defaultCategory || 'Photographer & Cinematographer',
@@ -283,6 +292,9 @@ function VendorsPageInner() {
 
   const handleOpenEdit = (vendor: Vendor) => {
     setEditingVendor(vendor);
+    setPendingScannedFile(null);
+    setScannedCuratedId(vendor.curatedVendorId);
+    setScanBanner(null);
     setFormData({
       name: vendor.name,
       category: vendor.category === 'Lighting & AV Production' ? 'Choreographer & DJ' : vendor.category,
@@ -301,6 +313,92 @@ function VendorsPageInner() {
       addOns: vendor.addOns ? vendor.addOns.map((a) => ({ ...a })) : [],
     });
     setIsModalOpen(true);
+  };
+
+  const handleScanContractFile = async (file: File | null, openModalIfClosed = false) => {
+    if (!file) return;
+    if (openModalIfClosed && !isModalOpen) {
+      setEditingVendor(null);
+      setIsModalOpen(true);
+    }
+    setIsScanningContract(true);
+    setScanBanner(null);
+    setPendingScannedFile(file);
+
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const hint = editingVendor?.category || sectionConfig?.defaultCategory || formData.category;
+      if (hint) fd.append('hintCategory', hint);
+
+      const res = await fetch('/api/scan-contract', {
+        method: 'POST',
+        body: fd,
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.extracted) {
+        throw new Error(json?.error || 'Could not scan contract.');
+      }
+
+      const ext = json.extracted;
+      setScannedCuratedId(ext.curatedVendorId || editingVendor?.curatedVendorId);
+
+      // If scanning from header and a vendor with the same name already exists, offer seamless update
+      if (!editingVendor && ext.name) {
+        const existingMatch = vendors.find(
+          (v) => v.name.trim().toLowerCase() === String(ext.name).trim().toLowerCase()
+        );
+        if (existingMatch) {
+          setEditingVendor(existingMatch);
+        }
+      }
+
+      setFormData((prev) => ({
+        name: ext.name || prev.name,
+        category: ext.category || prev.category,
+        contactPerson: ext.contactPerson || prev.contactPerson,
+        phone: ext.phone || prev.phone,
+        email: ext.email || prev.email,
+        agreedAmount: Number(ext.agreedAmount) > 0 ? Number(ext.agreedAmount) : prev.agreedAmount,
+        depositPaid: Number(ext.depositPaid) > 0 ? Number(ext.depositPaid) : prev.depositPaid,
+        status: ext.status || prev.status,
+        notes: ext.notes || prev.notes,
+        deliverablesString:
+          Array.isArray(ext.deliverables) && ext.deliverables.length > 0
+            ? ext.deliverables.join(', ')
+            : prev.deliverablesString,
+        quoteExpiresAt: ext.quoteExpiresAt || prev.quoteExpiresAt,
+        quoteUrl: prev.quoteUrl,
+        categoryDetails: {
+          ...prev.categoryDetails,
+          ...(ext.categoryDetails || {}),
+        },
+        eventBreakdown:
+          Array.isArray(ext.eventBreakdown) && ext.eventBreakdown.length > 0
+            ? ext.eventBreakdown
+            : prev.eventBreakdown,
+        addOns:
+          Array.isArray(ext.addOns) && ext.addOns.length > 0 ? ext.addOns : prev.addOns,
+      }));
+
+      setScanBanner(
+        json.warning
+          ? { type: 'warning', text: json.warning }
+          : {
+              type: 'success',
+              text: `Scanned "${file.name}" (${
+                json.engine === 'smart_parser' ? 'Smart Contract Parser' : 'AI Contract Scanner'
+              })! Review the auto-filled details below and click Save — your contract copy will also be saved to Contracts Vault.`,
+            }
+      );
+    } catch (err: any) {
+      setScanBanner({
+        type: 'error',
+        text: err?.message || 'Failed to scan contract. You can still fill out the fields manually.',
+      });
+    } finally {
+      setIsScanningContract(false);
+    }
   };
 
   const handleAddFromCurated = (curated: CuratedVendor) => {
@@ -332,7 +430,7 @@ function VendorsPageInner() {
     setIsModalOpen(true);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const deliverables = formData.deliverablesString
       .split(',')
@@ -358,15 +456,39 @@ function VendorsPageInner() {
       categoryDetails: formData.categoryDetails,
       eventBreakdown: cleanedEventBreakdown,
       addOns: cleanedAddOns,
-      curatedVendorId: editingVendor?.curatedVendorId,
+      curatedVendorId: editingVendor?.curatedVendorId || scannedCuratedId,
     };
 
+    let savedVendorId = editingVendor?.id;
     if (editingVendor) {
       updateVendor(editingVendor.id, payload);
     } else {
-      addVendor(payload);
+      const created = addVendor(payload);
+      savedVendorId = created.id;
     }
+
+    const fileToArchive = pendingScannedFile;
+    setPendingScannedFile(null);
+    setScanBanner(null);
     setIsModalOpen(false);
+    setActiveTab('my_vendors');
+
+    // Automatically store the scanned contract PDF in Contracts Vault linked to this vendor!
+    if (fileToArchive && savedVendorId) {
+      try {
+        await uploadContract({
+          file: fileToArchive,
+          title: `${formData.name || 'Vendor'} — Signed Contract`,
+          category: mapVendorCategoryToContractCategory(formData.category),
+          linkedType: 'vendor',
+          linkedId: savedVendorId,
+          linkedName: formData.name,
+          notes: formData.notes ? formData.notes.slice(0, 200) : undefined,
+        });
+      } catch (err) {
+        console.warn('Could not auto-archive scanned contract:', err);
+      }
+    }
   };
 
   const handleQuickAttachContract = async (vendor: Vendor, file: File | null) => {
@@ -522,10 +644,30 @@ function VendorsPageInner() {
               : 'Researched historical rates, package breakdowns, estate credentials, and contract negotiation data for premier South Asian wedding professionals.'}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          {!isReadOnly && (
+            <label className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-amber-200 font-semibold text-xs shadow-sm cursor-pointer transition-all">
+              {isScanningContract ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Wand2 className="w-4 h-4 text-amber-400" />
+              )}
+              <span>{isScanningContract ? 'Scanning...' : 'Scan Contract PDF'}</span>
+              <input
+                type="file"
+                accept=".pdf,image/*"
+                className="hidden"
+                disabled={isScanningContract}
+                onChange={(e) => {
+                  handleScanContractFile(e.target.files?.[0] || null, true);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          )}
           <button
             onClick={handleOpenAdd}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-600 to-rose-700 text-white font-semibold text-xs shadow-md shadow-rose-900/20 hover:opacity-95"
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-600 to-rose-700 text-white font-semibold text-xs shadow-md shadow-rose-900/20 hover:opacity-95 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>{sectionConfig ? sectionConfig.addButtonLabel : 'Add Custom Vendor'}</span>
@@ -1602,6 +1744,61 @@ function VendorsPageInner() {
         maxWidth="2xl"
       >
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+          {/* Smart Contract Auto-Fill Strip */}
+          {!isReadOnly && (
+            <div className="p-3.5 rounded-2xl bg-gradient-to-r from-amber-50 to-rose-50/60 border border-amber-200 space-y-2">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-start gap-2">
+                  <Wand2 className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold text-stone-900 text-xs">
+                      Auto-Fill from Contract PDF or Quote
+                    </p>
+                    <p className="text-[11px] text-stone-600">
+                      Upload a vendor contract to scan totals, deposit, deadlines &amp; specs automatically — and archive a copy in Contracts Vault.
+                    </p>
+                  </div>
+                </div>
+                <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-amber-200 font-bold text-[11px] cursor-pointer shrink-0">
+                  {isScanningContract ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Scanning...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{pendingScannedFile ? 'Scan Different File' : 'Upload & Scan'}</span>
+                    </>
+                  )}
+                  <input
+                    type="file"
+                    accept=".pdf,image/*"
+                    className="hidden"
+                    disabled={isScanningContract}
+                    onChange={(e) => {
+                      handleScanContractFile(e.target.files?.[0] || null, false);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
+              {scanBanner && (
+                <div
+                  className={`p-2.5 rounded-xl text-[11px] font-semibold border ${
+                    scanBanner.type === 'success'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                      : scanBanner.type === 'warning'
+                      ? 'bg-amber-100/70 border-amber-300 text-amber-950'
+                      : 'bg-rose-50 border-rose-200 text-rose-800'
+                  }`}
+                >
+                  {scanBanner.text}
+                </div>
+              )}
+            </div>
+          )}
+
           <div>
             <label className="font-semibold text-stone-700 block mb-1">Company / Studio / Pandit Name *</label>
             <input

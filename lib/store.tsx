@@ -135,7 +135,7 @@ interface WeddingContextType {
   ) => void;
 
   // Vendors
-  addVendor: (vendor: Omit<Vendor, 'id' | 'weddingId'>) => void;
+  addVendor: (vendor: Omit<Vendor, 'id' | 'weddingId'>) => Vendor;
   updateVendor: (id: string, vendor: Partial<Vendor>) => void;
   deleteVendor: (id: string) => void;
 
@@ -2115,7 +2115,7 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   };
 
-  const addVendor = (vendorData: Omit<Vendor, 'id' | 'weddingId'>) => {
+  const addVendor = (vendorData: Omit<Vendor, 'id' | 'weddingId'>): Vendor => {
     const newId = `v-${Date.now()}`;
     const syncedInsts =
       vendorData.installments && vendorData.installments.length > 0
@@ -2136,6 +2136,7 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         wedding?.startDate || new Date().toISOString().split('T')[0]
       )
     );
+    return newVendor;
   };
 
   const updateVendor = (id: string, updated: Partial<Vendor>) => {
