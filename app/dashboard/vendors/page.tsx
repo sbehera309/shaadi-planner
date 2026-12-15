@@ -3,7 +3,12 @@
 import React, { useState, useMemo, useEffect, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useWedding } from '@/lib/store';
-import { Vendor, CuratedVendor, VendorAddOn, VendorEventCoverage } from '@/lib/types';
+import { useAuth } from '@/lib/authContext';
+import { Vendor, CuratedVendor, VendorAddOn, VendorEventCoverage, ContractDocument } from '@/lib/types';
+import {
+  fetchContractBlob,
+  mapVendorCategoryToContractCategory,
+} from '@/lib/contractVault';
 import { PRELOADED_CURATED_VENDORS } from '@/lib/preloadedVendors';
 import { Modal } from '@/components/Modal';
 import { ShortlistBudgetModal } from '@/components/ShortlistBudgetModal';
@@ -39,6 +44,9 @@ import {
   BookmarkCheck,
   BookmarkPlus,
   CreditCard,
+  FileText,
+  Upload,
+  Download,
 } from 'lucide-react';
 import { RecordPaymentModal } from '@/components/RecordPaymentModal';
 
@@ -137,7 +145,20 @@ function VendorsPageInner() {
       : null;
   const sectionConfig = activeSection ? VENDOR_SECTION_CONFIG[activeSection] : null;
 
-  const { wedding, vendors, isReadOnly, addVendor, updateVendor, deleteVendor } = useWedding();
+  const {
+    wedding,
+    vendors,
+    contracts,
+    activeWeddingDocId,
+    isReadOnly,
+    addVendor,
+    updateVendor,
+    deleteVendor,
+    uploadContract,
+  } = useWedding();
+  const { user } = useAuth();
+  const [uploadingVendorId, setUploadingVendorId] = useState<string | null>(null);
+  const [openingContractId, setOpeningContractId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'directory' | 'my_vendors'>('directory');
 
   // Directory Filters
@@ -346,6 +367,42 @@ function VendorsPageInner() {
       addVendor(payload);
     }
     setIsModalOpen(false);
+  };
+
+  const handleQuickAttachContract = async (vendor: Vendor, file: File | null) => {
+    if (!file) return;
+    setUploadingVendorId(vendor.id);
+    try {
+      await uploadContract({
+        file,
+        title: `${vendor.name} — Contract`,
+        category: mapVendorCategoryToContractCategory(vendor.category),
+        linkedType: 'vendor',
+        linkedId: vendor.id,
+        linkedName: vendor.name,
+      });
+    } catch (err: any) {
+      alert(err?.message || 'Failed to upload contract.');
+    } finally {
+      setUploadingVendorId(null);
+    }
+  };
+
+  const handleOpenVendorContract = async (contract: ContractDocument) => {
+    setOpeningContractId(contract.id);
+    try {
+      const { url } = await fetchContractBlob({
+        contract,
+        weddingDocId: activeWeddingDocId || wedding?.id || null,
+        userUid: user?.uid || null,
+      });
+      window.open(url, '_blank', 'noopener,noreferrer');
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (err: any) {
+      alert(err?.message || 'Could not open contract file.');
+    } finally {
+      setOpeningContractId(null);
+    }
   };
 
   const formatCurr = (val: number) => {
@@ -1166,6 +1223,59 @@ function VendorsPageInner() {
                           </ul>
                         </div>
                       )}
+
+                      {/* Stored Contract Copies (Owner & Editors only) */}
+                      {!isReadOnly && (() => {
+                        const vendorContracts = contracts.filter(
+                          (c) => c.linkedType === 'vendor' && c.linkedId === vendor.id
+                        );
+                        return (
+                          <div className="mt-4 pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {vendorContracts.length > 0 ? (
+                                vendorContracts.map((c) => (
+                                  <button
+                                    key={c.id}
+                                    type="button"
+                                    disabled={openingContractId === c.id}
+                                    onClick={() => handleOpenVendorContract(c)}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 font-semibold text-[11px] cursor-pointer"
+                                    title={`Open ${c.fileName}`}
+                                  >
+                                    <FileText className="w-3 h-3 text-emerald-700 shrink-0" />
+                                    <span className="max-w-[170px] truncate">{c.title}</span>
+                                    <Download className="w-3 h-3 text-emerald-600 shrink-0" />
+                                  </button>
+                                ))
+                              ) : (
+                                <span className="text-[11px] text-stone-400">
+                                  No contract copy stored yet
+                                </span>
+                              )}
+                            </div>
+                            <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-amber-50 text-stone-700 hover:text-amber-900 border border-stone-200 hover:border-amber-300 font-semibold text-[11px] cursor-pointer transition-colors">
+                              <Upload className="w-3 h-3" />
+                              <span>
+                                {uploadingVendorId === vendor.id
+                                  ? 'Uploading...'
+                                  : vendorContracts.length > 0
+                                  ? 'Add Another Copy'
+                                  : 'Attach Contract PDF'}
+                              </span>
+                              <input
+                                type="file"
+                                accept=".pdf,image/*,.doc,.docx"
+                                className="hidden"
+                                disabled={uploadingVendorId === vendor.id}
+                                onChange={(e) => {
+                                  handleQuickAttachContract(vendor, e.target.files?.[0] || null);
+                                  e.target.value = '';
+                                }}
+                              />
+                            </label>
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     {/* Bottom Financial & Action Row (hidden for View-Only collaborators for privacy) */}

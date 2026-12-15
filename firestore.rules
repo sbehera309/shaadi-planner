@@ -57,9 +57,9 @@ service cloud.firestore {
 
       allow delete: if isOwner();
 
-      // 3. STRICT PRIVATE FINANCIALS SUBDOCUMENT
+      // 3. STRICT PRIVATE FINANCIALS & CONTRACTS VAULT SUBCOLLECTION
       // Server-side enforced: View-Only collaborators receive PERMISSION_DENIED even if they forge HTTP requests!
-      match /private/financials {
+      match /private/{document=**} {
         function parentWedding() {
           return get(/databases/$(database)/documents/weddings/$(weddingId)).data;
         }

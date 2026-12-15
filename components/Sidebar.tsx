@@ -24,6 +24,7 @@ import {
   Camera,
   ListOrdered,
   ClipboardCheck,
+  FileText,
 } from 'lucide-react';
 import { useWedding } from '@/lib/store';
 import { EditWeddingModal } from './EditWeddingModal';
@@ -39,7 +40,7 @@ const SidebarInner: React.FC<SidebarProps> = ({ isMobileOpen, onMobileClose }) =
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const activeVendorSection = pathname === '/dashboard/vendors' ? searchParams.get('section') || 'all' : null;
-  const { wedding, vendors, collaborators, userRole, isReadOnly } = useWedding();
+  const { wedding, vendors, contracts, collaborators, userRole, isReadOnly } = useWedding();
 
   const [isEditModalOpen, setIsEditModalOpen] = React.useState(false);
   const [isExcelModalOpen, setIsExcelModalOpen] = React.useState(false);
@@ -94,6 +95,7 @@ const SidebarInner: React.FC<SidebarProps> = ({ isMobileOpen, onMobileClose }) =
       heading: isReadOnly ? 'Guests' : 'People & Money',
       items: [
         ...(!isReadOnly ? [{ label: 'Budget & Payments', href: '/dashboard/budget', icon: WalletCards }] : []),
+        ...(!isReadOnly ? [{ label: 'Contracts Vault', href: '/dashboard/contracts', icon: FileText, badgeCount: contracts.length }] : []),
         { label: 'Guests & RSVPs', href: '/dashboard/guests', icon: Users },
       ],
     },

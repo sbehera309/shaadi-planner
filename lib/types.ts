@@ -300,6 +300,35 @@ export interface RoomAllocation {
   notes?: string;
 }
 
+export type ContractCategory =
+  | 'Venue'
+  | 'Catering'
+  | 'Decor & Mandap'
+  | 'DJ, Lighting & AV'
+  | 'Photo & Video'
+  | 'Hair & Makeup'
+  | 'Day Coordinator'
+  | 'Hotel Room Block'
+  | 'Other';
+
+export interface ContractDocument {
+  id: string;
+  weddingId: string;
+  title: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  category: ContractCategory;
+  linkedType?: 'vendor' | 'venue' | 'general';
+  linkedId?: string;
+  linkedName?: string;
+  notes?: string;
+  uploadedAt: string;
+  uploadedBy?: string;
+  chunkCount: number;
+  storageScope?: 'wedding_private' | 'user_private' | 'local';
+}
+
 // -------------------------------------------------------------
 // VENUE DECISION & SITE TOUR ROUTE OPTIMIZER TYPES
 // -------------------------------------------------------------

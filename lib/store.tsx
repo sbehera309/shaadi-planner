@@ -20,7 +20,10 @@ import {
   CollaboratorRole,
   WeddingCollaborator,
   ReceptionFloorPlan,
+  ContractDocument,
+  ContractCategory,
 } from './types';
+import { uploadContractBinary, deleteContractBinary } from './contractVault';
 import {
   initialWeddingProfile,
   initialEvents,
@@ -43,6 +46,7 @@ interface WeddingContextType {
   budgetItems: BudgetItem[];
   vendors: Vendor[];
   shagunRecords: ShagunRecord[];
+  contracts: ContractDocument[];
   rooms: RoomAllocation[];
   venues: VenueOption[];
   tourPlan: SiteTourDayPlan | null;
@@ -135,6 +139,19 @@ interface WeddingContextType {
   updateVendor: (id: string, vendor: Partial<Vendor>) => void;
   deleteVendor: (id: string) => void;
 
+  // Contracts Vault (Owner & Editors only — private)
+  uploadContract: (params: {
+    file: File;
+    title: string;
+    category: ContractCategory;
+    linkedType?: 'vendor' | 'venue' | 'general';
+    linkedId?: string;
+    linkedName?: string;
+    notes?: string;
+  }) => Promise<ContractDocument>;
+  updateContract: (id: string, updated: Partial<Pick<ContractDocument, 'title' | 'category' | 'notes' | 'linkedType' | 'linkedId' | 'linkedName'>>) => void;
+  deleteContract: (id: string) => Promise<void>;
+
   // Shagun
   addShagunRecord: (record: Omit<ShagunRecord, 'id' | 'weddingId'>) => void;
   updateShagunRecord: (id: string, record: Partial<ShagunRecord>) => void;
@@ -205,12 +222,14 @@ const STORAGE_KEYS = {
   SANGEET_VENUE: 'shaadi_v5_sangeet_venue',
   GUEST_GROUPS: 'shaadi_v5_custom_guest_groups',
   SEATING_PLAN: 'shaadi_v5_seating_plan',
+  CONTRACTS: 'shaadi_v5_contracts',
 };
 
 interface PrivateFinancialsDoc {
   targetBudget?: number;
   budgetItems?: BudgetItem[];
   shagunRecords?: ShagunRecord[];
+  contracts?: ContractDocument[];
   scenarioSelection?: {
     selectedVenueId?: string | null;
     includedVendorIds?: string[] | null;
@@ -269,6 +288,7 @@ const buildPrivateFinancialsDoc = (params: {
   profile: WeddingProfile | null;
   budgetItems: BudgetItem[];
   shagunRecords: ShagunRecord[];
+  contracts: ContractDocument[];
   scenarioSelection: { selectedVenueId?: string | null; includedVendorIds?: string[] | null };
   venues: VenueOption[];
   vendors: Vendor[];
@@ -306,6 +326,7 @@ const buildPrivateFinancialsDoc = (params: {
     targetBudget: params.profile?.targetBudget || 0,
     budgetItems: params.budgetItems,
     shagunRecords: params.shagunRecords,
+    contracts: params.contracts,
     scenarioSelection: params.scenarioSelection,
     venueFinancials,
     vendorFinancials,
@@ -491,6 +512,7 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [budgetItems, setBudgetItems] = useState<BudgetItem[]>(initialBudgetItems);
   const [vendors, setVendors] = useState<Vendor[]>(initialVendors);
   const [shagunRecords, setShagunRecords] = useState<ShagunRecord[]>(initialShagunRecords);
+  const [contracts, setContracts] = useState<ContractDocument[]>([]);
   const [rooms, setRooms] = useState<RoomAllocation[]>(initialRooms);
   const [venues, setVenues] = useState<VenueOption[]>(initialVenues);
   const [tourPlan, setTourPlan] = useState<SiteTourDayPlan | null>(initialTourPlan);
@@ -574,6 +596,8 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (savedGuestGroups) setCustomGuestGroups(JSON.parse(savedGuestGroups));
       const savedSeatingPlan = localStorage.getItem(STORAGE_KEYS.SEATING_PLAN);
       if (savedSeatingPlan) setSeatingPlan(JSON.parse(savedSeatingPlan));
+      const savedContracts = localStorage.getItem(STORAGE_KEYS.CONTRACTS);
+      if (savedContracts) setContracts(JSON.parse(savedContracts));
       const savedScenarioVenue = localStorage.getItem('shaadi_scenario_selected_venue_id');
       const savedScenarioVendors = localStorage.getItem('shaadi_scenario_included_vendors');
       if (savedScenarioVenue !== null || savedScenarioVendors !== null) {
@@ -689,6 +713,12 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setVenues(mergedVenues);
     }
 
+    if (isViewer) {
+      setContracts([]);
+    } else if (Array.isArray(remoteData.contracts) && remoteData.contracts.length > 0) {
+      setContracts(remoteData.contracts);
+    }
+
     if (remoteData.tourPlan !== undefined) setTourPlan(remoteData.tourPlan);
     if (remoteData.officialSangeetVenue !== undefined) setOfficialSangeetVenueState(remoteData.officialSangeetVenue);
     if (Array.isArray(remoteData.collaborators)) setCollaborators(remoteData.collaborators);
@@ -716,6 +746,9 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (remoteData.vendors) localStorage.setItem(STORAGE_KEYS.VENDORS, JSON.stringify(remoteData.vendors));
       if (!isViewer && remoteData.shagunRecords && remoteData.shagunRecords.length > 0) {
         localStorage.setItem(STORAGE_KEYS.SHAGUN, JSON.stringify(remoteData.shagunRecords));
+      }
+      if (!isViewer && remoteData.contracts && remoteData.contracts.length > 0) {
+        localStorage.setItem(STORAGE_KEYS.CONTRACTS, JSON.stringify(remoteData.contracts));
       }
       if (remoteData.rooms) localStorage.setItem(STORAGE_KEYS.ROOMS, JSON.stringify(remoteData.rooms));
       if (remoteData.venues) localStorage.setItem(STORAGE_KEYS.VENUES, JSON.stringify(remoteData.venues));
@@ -1036,6 +1069,7 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       privateFinancialsRef.current = null;
       setBudgetItems([]);
       setShagunRecords([]);
+      setContracts([]);
       setScenarioSelection({});
       return;
     }
@@ -1062,6 +1096,12 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
           setShagunRecords(finData.shagunRecords);
           try {
             localStorage.setItem(STORAGE_KEYS.SHAGUN, JSON.stringify(finData.shagunRecords));
+          } catch {}
+        }
+        if (Array.isArray(finData.contracts)) {
+          setContracts(finData.contracts);
+          try {
+            localStorage.setItem(STORAGE_KEYS.CONTRACTS, JSON.stringify(finData.contracts));
           } catch {}
         }
         if (finData.scenarioSelection) {
@@ -1138,6 +1178,7 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       localStorage.setItem(STORAGE_KEYS.BUDGET, JSON.stringify(budgetItems));
       localStorage.setItem(STORAGE_KEYS.VENDORS, JSON.stringify(vendors));
       localStorage.setItem(STORAGE_KEYS.SHAGUN, JSON.stringify(shagunRecords));
+      localStorage.setItem(STORAGE_KEYS.CONTRACTS, JSON.stringify(contracts));
       localStorage.setItem(STORAGE_KEYS.ROOMS, JSON.stringify(rooms));
       localStorage.setItem(STORAGE_KEYS.VENUES, JSON.stringify(venues));
       if (tourPlan) {
@@ -1221,6 +1262,7 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
               profile: wedding,
               budgetItems,
               shagunRecords,
+              contracts,
               scenarioSelection,
               venues,
               vendors,
@@ -1240,6 +1282,7 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
             budgetItems,
             vendors,
             shagunRecords,
+            contracts,
             rooms,
             venues,
             tourPlan,
@@ -1347,6 +1390,7 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     budgetItems,
     vendors,
     shagunRecords,
+    contracts,
     rooms,
     venues,
     tourPlan,
@@ -1409,6 +1453,7 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         budgetItems,
         vendors,
         shagunRecords,
+        contracts,
         rooms,
         venues,
         tourPlan,
@@ -2121,6 +2166,70 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const deleteVendor = (id: string) => {
     setVendors((prev) => prev.filter((v) => v.id !== id));
     setBudgetItems((prev) => prev.filter((b) => b.vendorId !== id));
+  };
+
+  const uploadContract = async (params: {
+    file: File;
+    title: string;
+    category: ContractCategory;
+    linkedType?: 'vendor' | 'venue' | 'general';
+    linkedId?: string;
+    linkedName?: string;
+    notes?: string;
+  }): Promise<ContractDocument> => {
+    const contractId = `ctr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const targetWeddingId = activeWeddingDocId || wedding?.id || 'w-current';
+    const { chunkCount, storageScope } = await uploadContractBinary({
+      file: params.file,
+      contractId,
+      weddingDocId: targetWeddingId,
+      userUid: user?.uid || null,
+    });
+
+    const newContract: ContractDocument = {
+      id: contractId,
+      weddingId: targetWeddingId,
+      title: params.title.trim() || params.file.name,
+      fileName: params.file.name,
+      mimeType: params.file.type || 'application/pdf',
+      sizeBytes: params.file.size,
+      category: params.category,
+      linkedType: params.linkedType || 'general',
+      linkedId: params.linkedId,
+      linkedName: params.linkedName,
+      notes: params.notes?.trim() || undefined,
+      uploadedAt: new Date().toISOString(),
+      uploadedBy: user?.displayName || user?.email || undefined,
+      chunkCount,
+      storageScope,
+    };
+
+    setContracts((prev) => [newContract, ...prev]);
+    return newContract;
+  };
+
+  const updateContract = (
+    id: string,
+    updated: Partial<
+      Pick<
+        ContractDocument,
+        'title' | 'category' | 'notes' | 'linkedType' | 'linkedId' | 'linkedName'
+      >
+    >
+  ) => {
+    setContracts((prev) => prev.map((c) => (c.id === id ? { ...c, ...updated } : c)));
+  };
+
+  const deleteContract = async (id: string): Promise<void> => {
+    const target = contracts.find((c) => c.id === id);
+    setContracts((prev) => prev.filter((c) => c.id !== id));
+    if (target) {
+      await deleteContractBinary({
+        contract: target,
+        weddingDocId: activeWeddingDocId || wedding?.id || null,
+        userUid: user?.uid || null,
+      });
+    }
   };
 
   const addShagunRecord = (recordData: Omit<ShagunRecord, 'id' | 'weddingId'>) => {
@@ -2931,6 +3040,7 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         budgetItems,
         vendors,
         shagunRecords,
+        contracts,
         rooms,
         venues,
         tourPlan,
@@ -2983,6 +3093,9 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         addVendor,
         updateVendor,
         deleteVendor,
+        uploadContract,
+        updateContract,
+        deleteContract,
         addShagunRecord,
         updateShagunRecord,
         deleteShagunRecord,
