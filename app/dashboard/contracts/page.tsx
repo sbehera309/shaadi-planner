@@ -252,6 +252,7 @@ export default function ContractsVaultPage() {
           categoryDetails: { ...(existingVendor.categoryDetails || {}), ...(ext.categoryDetails || {}) },
           eventBreakdown: ext.eventBreakdown?.length ? ext.eventBreakdown : existingVendor.eventBreakdown,
           addOns: ext.addOns?.length ? ext.addOns : existingVendor.addOns,
+          paymentSchedule: ext.paymentSchedule?.length ? ext.paymentSchedule : existingVendor.paymentSchedule,
         });
         vendorId = existingVendor.id;
         vendorName = existingVendor.name;
@@ -270,6 +271,7 @@ export default function ContractsVaultPage() {
           categoryDetails: ext.categoryDetails || {},
           eventBreakdown: Array.isArray(ext.eventBreakdown) ? ext.eventBreakdown : [],
           addOns: Array.isArray(ext.addOns) ? ext.addOns : [],
+          paymentSchedule: Array.isArray(ext.paymentSchedule) && ext.paymentSchedule.length > 0 ? ext.paymentSchedule : undefined,
           curatedVendorId: ext.curatedVendorId,
         });
         vendorId = created.id;
@@ -287,8 +289,10 @@ export default function ContractsVaultPage() {
       });
 
       const amtText = ext.agreedAmount > 0 ? ` ($${Number(ext.agreedAmount).toLocaleString()} contract` + (ext.depositPaid > 0 ? `, $${Number(ext.depositPaid).toLocaleString()} deposit` : '') + ')' : '';
+      const remCount = Array.isArray(ext.paymentSchedule) ? ext.paymentSchedule.length : 0;
+      const remText = remCount > 0 ? ` + ${remCount} payment ${remCount === 1 ? 'reminder' : 'reminders'}` : '';
       setUploadSuccess(
-        `Scanned & ${existingVendor ? 'updated' : 'created'} "${vendorName}"${amtText} in Vendors + Budget & Payments, and archived the contract copy!`
+        `Scanned & ${existingVendor ? 'updated' : 'created'} "${vendorName}"${amtText}${remText} in Vendors + Budget & Payments, and archived the contract copy!`
       );
       setSelectedFile(null);
       setTitle('');

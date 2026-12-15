@@ -4,7 +4,14 @@ import React, { useState, useMemo, useEffect, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useWedding } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
-import { Vendor, CuratedVendor, VendorAddOn, VendorEventCoverage, ContractDocument } from '@/lib/types';
+import {
+  Vendor,
+  CuratedVendor,
+  VendorAddOn,
+  VendorEventCoverage,
+  ContractDocument,
+  PaymentMilestone,
+} from '@/lib/types';
 import {
   fetchContractBlob,
   mapVendorCategoryToContractCategory,
@@ -49,6 +56,7 @@ import {
   Download,
   Loader2,
   Wand2,
+  Bell,
 } from 'lucide-react';
 import { RecordPaymentModal } from '@/components/RecordPaymentModal';
 
@@ -216,6 +224,7 @@ function VendorsPageInner() {
     categoryDetails: {} as Record<string, string | boolean>,
     eventBreakdown: [] as VendorEventCoverage[],
     addOns: [] as VendorAddOn[],
+    paymentSchedule: [] as PaymentMilestone[],
   });
 
   // Helper to match curated vendor with stored user vendor
@@ -286,6 +295,7 @@ function VendorsPageInner() {
       categoryDetails: {},
       eventBreakdown: [],
       addOns: [],
+      paymentSchedule: [],
     });
     setIsModalOpen(true);
   };
@@ -311,6 +321,7 @@ function VendorsPageInner() {
       categoryDetails: { ...(vendor.categoryDetails || {}) },
       eventBreakdown: vendor.eventBreakdown ? vendor.eventBreakdown.map((e) => ({ ...e })) : [],
       addOns: vendor.addOns ? vendor.addOns.map((a) => ({ ...a })) : [],
+      paymentSchedule: vendor.paymentSchedule ? vendor.paymentSchedule.map((m) => ({ ...m })) : [],
     });
     setIsModalOpen(true);
   };
@@ -346,6 +357,9 @@ function VendorsPageInner() {
           : [],
         addOns: targetExistingVendor.addOns
           ? targetExistingVendor.addOns.map((a) => ({ ...a }))
+          : [],
+        paymentSchedule: targetExistingVendor.paymentSchedule
+          ? targetExistingVendor.paymentSchedule.map((m) => ({ ...m }))
           : [],
       });
       setIsModalOpen(true);
@@ -423,8 +437,13 @@ function VendorsPageInner() {
             : prev.eventBreakdown,
         addOns:
           Array.isArray(ext.addOns) && ext.addOns.length > 0 ? ext.addOns : prev.addOns,
+        paymentSchedule:
+          Array.isArray(ext.paymentSchedule) && ext.paymentSchedule.length > 0
+            ? ext.paymentSchedule
+            : prev.paymentSchedule,
       }));
 
+      const reminderCount = Array.isArray(ext.paymentSchedule) ? ext.paymentSchedule.length : 0;
       setScanBanner(
         json.warning
           ? { type: 'warning', text: json.warning }
@@ -432,7 +451,11 @@ function VendorsPageInner() {
               type: 'success',
               text: `Scanned "${file.name}" (${
                 json.engine === 'smart_parser' ? 'Smart Contract Parser' : 'AI Contract Scanner'
-              })! Review the auto-filled details below and click Save — your contract copy will also be saved to Contracts Vault.`,
+              })${
+                reminderCount > 0
+                  ? ` + created ${reminderCount} payment ${reminderCount === 1 ? 'reminder' : 'reminders'}`
+                  : ''
+              }! Review the auto-filled details below and click Save — your contract copy will also be saved to Contracts Vault.`,
             }
       );
     } catch (err: any) {
@@ -469,6 +492,7 @@ function VendorsPageInner() {
       categoryDetails: curated.defaultCategoryDetails ? { ...curated.defaultCategoryDetails } : {},
       eventBreakdown: curated.defaultEventBreakdown ? curated.defaultEventBreakdown.map((e) => ({ ...e })) : [],
       addOns: curated.defaultAddOns ? curated.defaultAddOns.map((a) => ({ ...a })) : [],
+      paymentSchedule: [],
     });
     setInspectingVendor(null);
     setIsModalOpen(true);
@@ -500,6 +524,7 @@ function VendorsPageInner() {
       categoryDetails: formData.categoryDetails,
       eventBreakdown: cleanedEventBreakdown,
       addOns: cleanedAddOns,
+      paymentSchedule: formData.paymentSchedule.length > 0 ? formData.paymentSchedule : undefined,
       curatedVendorId: editingVendor?.curatedVendorId || scannedCuratedId,
     };
 
@@ -2008,6 +2033,129 @@ function VendorsPageInner() {
               placeholder="Mention negotiated rate details, estate royalty allowances, timing constraints..."
               className="w-full px-3 py-2 rounded-xl border border-stone-300 focus:outline-hidden focus:ring-2 focus:ring-amber-500"
             />
+          </div>
+
+          {/* Payment Reminders / Installment Schedule (auto-extracted from contracts!) */}
+          <div className="p-3.5 rounded-2xl bg-amber-50/50 border border-amber-200/80 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-bold text-stone-800 text-xs">
+                <Bell className="w-3.5 h-3.5 text-amber-700" />
+                <span>Payment Reminders ({formData.paymentSchedule.length})</span>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    paymentSchedule: [
+                      ...prev.paymentSchedule,
+                      {
+                        id: `ms-manual-${Date.now()}`,
+                        label:
+                          prev.paymentSchedule.length === 0
+                            ? 'Retainer / Deposit'
+                            : 'Final Balance Payment',
+                        amount: Math.max(0, prev.agreedAmount - prev.depositPaid),
+                        dueDate: wedding?.startDate || new Date().toISOString().split('T')[0],
+                        status: 'scheduled',
+                        paidBy: 'split_50_50',
+                      },
+                    ],
+                  }))
+                }
+                className="text-[11px] font-bold text-amber-800 hover:underline cursor-pointer"
+              >
+                + Add Payment Reminder
+              </button>
+            </div>
+            {formData.paymentSchedule.length === 0 ? (
+              <p className="text-[11px] text-stone-500">
+                No scheduled payment reminders yet. Scan a contract PDF above or click &quot;+ Add Payment Reminder&quot; to show due dates in Upcoming Payment Reminders.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {formData.paymentSchedule.map((ms, idx) => (
+                  <div
+                    key={ms.id}
+                    className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2.5 rounded-xl border border-amber-200/70"
+                  >
+                    <input
+                      type="text"
+                      value={ms.label}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setFormData((prev) => ({
+                          ...prev,
+                          paymentSchedule: prev.paymentSchedule.map((m, i) =>
+                            i === idx ? { ...m, label: val } : m
+                          ),
+                        }));
+                      }}
+                      placeholder="Milestone label"
+                      className="sm:col-span-4 px-2 py-1.5 rounded-lg border border-stone-200 text-xs font-semibold"
+                    />
+                    <input
+                      type="date"
+                      value={ms.dueDate}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setFormData((prev) => ({
+                          ...prev,
+                          paymentSchedule: prev.paymentSchedule.map((m, i) =>
+                            i === idx ? { ...m, dueDate: val } : m
+                          ),
+                        }));
+                      }}
+                      className="sm:col-span-3 px-2 py-1.5 rounded-lg border border-stone-200 text-xs"
+                    />
+                    <input
+                      type="number"
+                      min="0"
+                      value={ms.amount}
+                      onChange={(e) => {
+                        const val = Number(e.target.value) || 0;
+                        setFormData((prev) => ({
+                          ...prev,
+                          paymentSchedule: prev.paymentSchedule.map((m, i) =>
+                            i === idx ? { ...m, amount: val } : m
+                          ),
+                        }));
+                      }}
+                      className="sm:col-span-2 px-2 py-1.5 rounded-lg border border-stone-200 text-xs font-mono font-bold"
+                    />
+                    <select
+                      value={ms.status}
+                      onChange={(e) => {
+                        const val = e.target.value as 'scheduled' | 'paid';
+                        setFormData((prev) => ({
+                          ...prev,
+                          paymentSchedule: prev.paymentSchedule.map((m, i) =>
+                            i === idx ? { ...m, status: val } : m
+                          ),
+                        }));
+                      }}
+                      className="sm:col-span-2 px-2 py-1.5 rounded-lg border border-stone-200 bg-white text-[11px] font-semibold"
+                    >
+                      <option value="scheduled">Reminder</option>
+                      <option value="paid">Paid</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          paymentSchedule: prev.paymentSchedule.filter((_, i) => i !== idx),
+                        }))
+                      }
+                      className="sm:col-span-1 p-1.5 text-stone-400 hover:text-rose-600 rounded-lg justify-self-end cursor-pointer"
+                      title="Remove reminder"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="pt-4 border-t border-stone-200 flex justify-end gap-3">

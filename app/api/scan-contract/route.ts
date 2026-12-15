@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { extractText } from 'unpdf';
-import { Vendor, VendorAddOn, VendorEventCoverage } from '@/lib/types';
+import { Vendor, VendorAddOn, VendorEventCoverage, PaymentMilestone } from '@/lib/types';
 import { VENDOR_CATEGORY_SPECS } from '@/lib/vendorCategorySpecs';
 import { PRELOADED_CURATED_VENDORS } from '@/lib/preloadedVendors';
 
@@ -22,6 +22,7 @@ export interface ScannedVendorPayload {
   categoryDetails: Record<string, string | boolean>;
   eventBreakdown: VendorEventCoverage[];
   addOns: VendorAddOn[];
+  paymentSchedule: PaymentMilestone[];
   curatedVendorId?: string;
 }
 
@@ -71,6 +72,10 @@ Extract structured vendor details from the uploaded contract or quote into stric
   ],
   "addOns": [
     { "id": "ao-1", "name": "Optional / Day-Of Add-On Name", "price": 300, "notes": "short note", "selected": false }
+  ],
+  "paymentSchedule": [
+    { "id": "ms-1", "label": "Retainer / Initial Deposit", "amount": 2570, "dueDate": "2026-12-17", "status": "scheduled", "paidBy": "split_50_50", "notes": "50% retainer due upon signing" },
+    { "id": "ms-2", "label": "Final Balance Payment", "amount": 2570, "dueDate": "2027-08-04", "status": "scheduled", "paidBy": "split_50_50", "notes": "Due 30 days prior to event" }
   ]
 }
 
@@ -79,7 +84,8 @@ ${buildCategorySchemaPrompt()}
 
 Rules:
 - Distinguish the VENDOR from the CLIENT (bride/groom). Never put the client's name, email, or phone in vendor fields.
-- For numbers (agreedAmount, depositPaid, addOns.price), return plain numbers without $ or commas.
+- For numbers (agreedAmount, depositPaid, addOns.price, paymentSchedule.amount), return plain numbers without $ or commas.
+- For paymentSchedule, extract EVERY scheduled payment / installment / balance due date in YYYY-MM-DD format (compute exact date if contract gives an event date and "due 30 days prior"). Mark a milestone "scheduled" unless the contract explicitly confirms it has already been paid.
 - For boolean categoryDetails keys, return true or false.
 - If a hint category is provided ("${hintCategory || ''}"), prefer it unless the contract is clearly a different category.
 - Return ONLY valid JSON with no markdown fences.`;
@@ -204,6 +210,163 @@ function parseDollar(str: string): number {
   const cleaned = str.replace(/[^0-9.]/g, '');
   const num = parseFloat(cleaned);
   return isNaN(num) ? 0 : Math.round(num * 100) / 100;
+}
+
+const MONTH_MAP: Record<string, number> = {
+  jan: 1, january: 1,
+  feb: 2, february: 2,
+  mar: 3, march: 3,
+  apr: 4, april: 4,
+  may: 5,
+  jun: 6, june: 6,
+  jul: 7, july: 7,
+  aug: 8, august: 8,
+  sep: 9, sept: 9, september: 9,
+  oct: 10, october: 10,
+  nov: 11, november: 11,
+  dec: 12, december: 12,
+};
+
+function toIsoDate(year: number, month: number, day: number): string {
+  if (!year || !month || !day || month < 1 || month > 12 || day < 1 || day > 31) return '';
+  const y = year < 100 ? 2000 + year : year;
+  return `${y}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+function parseFlexibleDate(raw: string): string {
+  const trimmed = raw.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+
+  // "Dec 17, 2026" or "August 4, 2027"
+  const mdyText = trimmed.match(/^([A-Za-z]+)\.?\s+(\d{1,2}),?\s+(\d{4})$/);
+  if (mdyText) {
+    const m = MONTH_MAP[mdyText[1].toLowerCase()];
+    if (m) return toIsoDate(parseInt(mdyText[3], 10), m, parseInt(mdyText[2], 10));
+  }
+
+  // "09.03.2027" or "09/03/2027" or "09-03-2027" (US MM/DD/YYYY)
+  const numeric = trimmed.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})$/);
+  if (numeric) {
+    return toIsoDate(
+      parseInt(numeric[3], 10),
+      parseInt(numeric[1], 10),
+      parseInt(numeric[2], 10)
+    );
+  }
+
+  return '';
+}
+
+function subtractDaysFromIso(isoDate: string, days: number): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return '';
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() - days);
+  return dt.toISOString().split('T')[0];
+}
+
+function extractPaymentScheduleFromText(
+  text: string,
+  agreedAmount: number,
+  depositPaid: number
+): PaymentMilestone[] {
+  const milestones: PaymentMilestone[] = [];
+  const seenKeys = new Set<string>();
+  const baseTs = Date.now();
+
+  // Pattern 1: "On Dec 17, 2026, in the amount of $2,570.00"
+  const onDateAmtRegex =
+    /On\s+([A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{4}),?\s+in\s+the\s+amount\s+of\s+\$\s*([0-9,]+(?:\.[0-9]{2})?)/gi;
+  let match: RegExpExecArray | null;
+  let idx = 0;
+  while ((match = onDateAmtRegex.exec(text)) !== null) {
+    const iso = parseFlexibleDate(match[1]);
+    const amt = parseDollar(match[2]);
+    const key = `${iso}|${amt}`;
+    if (iso && amt > 0 && !seenKeys.has(key)) {
+      seenKeys.add(key);
+      idx++;
+      milestones.push({
+        id: `ms-scan-${baseTs}-${idx}`,
+        label: idx === 1 ? 'Retainer / Deposit Payment' : `Installment #${idx}`,
+        amount: amt,
+        dueDate: iso,
+        status: 'scheduled',
+        paidBy: 'split_50_50',
+      });
+    }
+  }
+
+  // Pattern 2: Generic lines with "due" + date + dollar amount
+  if (milestones.length === 0) {
+    const dueLineRegex =
+      /(?:retainer|deposit|installment|milestone|final\s+balance|balance\s+due|payment)[^\n]{0,60}?(?:on|by|due)?\s*([A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}[./-]\d{1,2}[./-]\d{2,4})[^\n]{0,40}?\$\s*([0-9,]+(?:\.[0-9]{2})?)/gi;
+    while ((match = dueLineRegex.exec(text)) !== null) {
+      const iso = parseFlexibleDate(match[1]);
+      const amt = parseDollar(match[2]);
+      const key = `${iso}|${amt}`;
+      if (iso && amt > 0 && !seenKeys.has(key)) {
+        seenKeys.add(key);
+        idx++;
+        milestones.push({
+          id: `ms-scan-${baseTs}-${idx}`,
+          label: /balance|final/i.test(match[0])
+            ? 'Final Balance Payment'
+            : /retainer|deposit/i.test(match[0])
+            ? 'Retainer / Deposit'
+            : `Scheduled Payment #${idx}`,
+          amount: amt,
+          dueDate: iso,
+          status: 'scheduled',
+          paidBy: 'split_50_50',
+        });
+      }
+    }
+  }
+
+  // Pattern 3: Relative balance due ("Balance due 30 days prior to event date") + Event Date
+  if (milestones.length === 0 && agreedAmount > 0) {
+    const balanceDaysMatch = text.match(
+      /balance\s+(?:payment\s+)?(?:is\s+)?due\s+(\d{1,3})\s+days?\s+(?:prior|before)/i
+    );
+    const eventDateMatch = text.match(
+      /EVENT\s+DATE[^\n0-9A-Za-z]*(\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|[A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{4})/i
+    );
+    if (balanceDaysMatch && eventDateMatch) {
+      const daysPrior = parseInt(balanceDaysMatch[1], 10);
+      const eventIso = parseFlexibleDate(eventDateMatch[1]);
+      const dueIso = eventIso ? subtractDaysFromIso(eventIso, daysPrior) : '';
+      const remaining = Math.max(0, agreedAmount - depositPaid);
+      if (dueIso && remaining > 0) {
+        milestones.push({
+          id: `ms-scan-${baseTs}-bal`,
+          label: `Final Balance (Due ${daysPrior}d prior)`,
+          amount: remaining,
+          dueDate: dueIso,
+          status: 'scheduled',
+          paidBy: 'split_50_50',
+          notes: `Auto-calculated ${daysPrior} days before ${eventIso}`,
+        });
+      }
+    }
+  }
+
+  // Label the final milestone cleanly if there are 2+ milestones
+  if (milestones.length >= 2) {
+    const last = milestones[milestones.length - 1];
+    if (last.label.startsWith('Installment')) {
+      last.label = 'Final Balance Payment';
+    }
+  }
+
+  // If the first milestone equals depositPaid and depositPaid > 0, check if there's a late fee note
+  const lateFeeMatch = text.match(/\$\d+\s+late\s+fee/i);
+  if (lateFeeMatch && milestones.length > 0) {
+    const last = milestones[milestones.length - 1];
+    if (!last.notes) last.notes = `${lateFeeMatch[0]} if paid late`;
+  }
+
+  return milestones;
 }
 
 function detectCategoryFromText(text: string, hintCategory?: string): Vendor['category'] {
@@ -409,6 +572,7 @@ function deterministicParseContract(
   }
 
   const isSignedContract = /contract\s+agreement|retainer|non-refundable|signatures/i.test(text);
+  const paymentSchedule = extractPaymentScheduleFromText(text, agreedAmount, depositPaid);
 
   return {
     name,
@@ -430,6 +594,7 @@ function deterministicParseContract(
     addOns: curatedMatch?.defaultAddOns
       ? curatedMatch.defaultAddOns.map((a) => ({ ...a }))
       : [],
+    paymentSchedule,
     curatedVendorId: curatedMatch?.id,
   };
 }
@@ -483,6 +648,24 @@ function normalizeExtractedPayload(
     ? raw.status
     : fallback.status;
 
+  const paymentSchedule: PaymentMilestone[] =
+    Array.isArray(raw?.paymentSchedule) && raw.paymentSchedule.length > 0
+      ? raw.paymentSchedule
+          .filter((m: any) => m && m.dueDate && Number(m.amount) > 0)
+          .map((m: any, idx: number) => ({
+            id: String(m.id || `ms-scan-${Date.now()}-${idx + 1}`),
+            label: String(m.label || `Installment #${idx + 1}`),
+            amount: Number(m.amount) || 0,
+            dueDate: parseFlexibleDate(String(m.dueDate)) || String(m.dueDate),
+            status: m.status === 'paid' ? 'paid' : 'scheduled',
+            paidDate: m.paidDate ? String(m.paidDate) : undefined,
+            paidBy: ['bride_side', 'groom_side', 'split_50_50', 'couple'].includes(m.paidBy)
+              ? m.paidBy
+              : 'split_50_50',
+            notes: m.notes ? String(m.notes) : undefined,
+          }))
+      : fallback.paymentSchedule;
+
   return {
     name: String(raw?.name || fallback.name).trim(),
     category,
@@ -503,6 +686,7 @@ function normalizeExtractedPayload(
     },
     eventBreakdown,
     addOns,
+    paymentSchedule,
     curatedVendorId: curatedMatch?.id || fallback.curatedVendorId,
   };
 }
