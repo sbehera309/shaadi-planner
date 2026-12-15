@@ -245,7 +245,14 @@ export function useShortlistBudget() {
     // Booked vendors not duplicated in budget items
     const bookedVendors = vendors.filter((v) => v.status !== 'shortlisted' && v.agreedAmount > 0);
     const unbudgetedVendorsTotal = bookedVendors
-      .filter((v) => !budgetItems.some((b) => b.title.toLowerCase().includes(v.name.toLowerCase())))
+      .filter(
+        (v) =>
+          !budgetItems.some(
+            (b) =>
+              b.vendorId === v.id ||
+              b.title.toLowerCase().includes(v.name.toLowerCase())
+          )
+      )
       .reduce((acc, v) => acc + v.agreedAmount, 0);
 
     return budgetItemsTotal + unbudgetedVendorsTotal;

@@ -308,6 +308,154 @@ const buildPrivateFinancialsDoc = (params: {
   };
 };
 
+const mapVendorCategoryToBudgetCategory = (
+  category: Vendor['category']
+): BudgetItem['category'] => {
+  switch (category) {
+    case 'Catering':
+      return 'Venue & Catering';
+    case 'Mandap & Floral Decorator':
+      return 'Decor & Mandap';
+    case 'Photographer & Cinematographer':
+      return 'Photography & Film';
+    case 'Trousseau / Attire':
+      return 'Outfits & Jewellery';
+    case 'Bridal MUA & Hair':
+    case 'Mehendi Artist':
+      return 'Bridal MUA & Mehendi';
+    case 'Choreographer & DJ':
+    case 'Lighting & AV Production':
+    case 'Live Musicians (Nathswaram/Shehnai)':
+      return 'Music, Dhol & Entertainment';
+    case 'Baraat & Farewell Transport':
+      return 'Accommodations & Transport';
+    case 'Pandit Ji':
+      return 'Pandit & Rituals';
+    case 'Wedding Planner & Coordinator':
+    default:
+      return 'Miscellaneous';
+  }
+};
+
+const isVendorCommittedToBudget = (vendor: Vendor): boolean =>
+  vendor.status === 'confirmed' ||
+  vendor.status === 'completed' ||
+  (Number(vendor.depositPaid) || 0) > 0;
+
+const syncVendorDepositInstallments = (
+  vendorId: string,
+  depositPaid: number,
+  currentInstallments?: PaymentInstallment[],
+  defaultPaidBy: BudgetItem['paidBy'] = 'split_50_50'
+): PaymentInstallment[] => {
+  const cleanDeposit = Math.max(0, Number(depositPaid) || 0);
+  const existing = currentInstallments || [];
+  const autoDepositId = `inst-deposit-${vendorId}`;
+
+  if (existing.length === 0) {
+    if (cleanDeposit <= 0) return [];
+    const today = new Date().toISOString().split('T')[0];
+    return [
+      {
+        id: autoDepositId,
+        amount: cleanDeposit,
+        date: today,
+        paidBy: defaultPaidBy,
+        referenceNote: 'Contract Deposit',
+        recordedAt: new Date().toISOString(),
+      },
+    ];
+  }
+
+  // If the only installment is our auto-seeded deposit entry, keep it in sync with depositPaid
+  if (existing.length === 1 && existing[0].id === autoDepositId) {
+    if (cleanDeposit <= 0) return [];
+    return [{ ...existing[0], amount: cleanDeposit }];
+  }
+
+  return existing;
+};
+
+const syncVendorIntoBudgetItems = (
+  vendor: Vendor,
+  prevItems: BudgetItem[],
+  weddingId: string,
+  fallbackDueDate: string
+): BudgetItem[] => {
+  const normName = vendor.name.trim().toLowerCase();
+  const existingIdx = prevItems.findIndex(
+    (b) =>
+      b.vendorId === vendor.id ||
+      (!b.vendorId && normName.length > 0 && b.title.trim().toLowerCase() === normName)
+  );
+  const existing = existingIdx >= 0 ? prevItems[existingIdx] : undefined;
+
+  if (!isVendorCommittedToBudget(vendor)) {
+    // If moved back to shortlisted with no deposit/installments, remove the auto-linked budget row
+    if (
+      existing &&
+      existing.vendorId === vendor.id &&
+      vendor.status === 'shortlisted' &&
+      (Number(vendor.depositPaid) || 0) === 0 &&
+      (!existing.installments || existing.installments.length === 0)
+    ) {
+      return prevItems.filter((_, idx) => idx !== existingIdx);
+    }
+    return prevItems;
+  }
+
+  const actualCost = Math.max(0, Number(vendor.agreedAmount) || 0);
+  const paidAmount = Math.max(0, Number(vendor.depositPaid) || 0);
+  if (actualCost === 0 && paidAmount === 0 && !existing) {
+    return prevItems;
+  }
+
+  const paidBy = existing?.paidBy || 'split_50_50';
+  const baseInstallments =
+    vendor.installments && vendor.installments.length > 0
+      ? vendor.installments
+      : existing?.installments;
+  const installments = syncVendorDepositInstallments(
+    vendor.id,
+    paidAmount,
+    baseInstallments,
+    paidBy
+  );
+  const schedule = vendor.paymentSchedule ?? existing?.paymentSchedule;
+  const nextUnpaid = schedule
+    ?.filter((m) => m.status !== 'paid' && m.dueDate)
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
+
+  const status: BudgetItem['status'] =
+    actualCost > 0 && paidAmount >= actualCost
+      ? 'paid'
+      : paidAmount > 0
+      ? 'partial'
+      : 'pending';
+
+  const syncedItem: BudgetItem = {
+    id: existing?.id || `b-v-${vendor.id}`,
+    weddingId: existing?.weddingId || weddingId,
+    vendorId: vendor.id,
+    title: vendor.name,
+    category: mapVendorCategoryToBudgetCategory(vendor.category),
+    estimatedCost: actualCost || existing?.estimatedCost || 0,
+    actualCost,
+    paidAmount,
+    dueDate: nextUnpaid?.dueDate || existing?.dueDate || fallbackDueDate,
+    paidBy,
+    status,
+    notes: existing?.notes || (vendor.notes ? vendor.notes.slice(0, 240) : undefined),
+    ...(installments.length > 0 ? { installments } : {}),
+    ...(schedule && schedule.length > 0 ? { paymentSchedule: schedule } : {}),
+  };
+
+  if (existingIdx >= 0) {
+    return prevItems.map((b, idx) => (idx === existingIdx ? syncedItem : b));
+  }
+  return [...prevItems, syncedItem];
+};
+
 const dedupeEventIds = (rawEvents: WeddingEvent[]): { events: WeddingEvent[]; hadDuplicates: boolean } => {
   const seen = new Set<string>();
   let hadDuplicates = false;
@@ -369,6 +517,7 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const hasHydratedFromCloudRef = useRef(false);
   const allowEmptySyncRef = useRef(false);
   const privateFinancialsRef = useRef<PrivateFinancialsDoc | null>(null);
+  const reconciledVendorIdsRef = useRef<Set<string>>(new Set());
   const userRoleRef = useRef<CollaboratorRole>(userRole);
   useEffect(() => {
     userRoleRef.current = userRole;
@@ -1200,6 +1349,40 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     scenarioSelection,
   ]);
 
+  // 3b. Auto-backfill Budget & Payments for already-finalized vendors missing a linked BudgetItem
+  useEffect(() => {
+    if (!mounted || userRole === 'viewer') return;
+    if (user && !hasHydratedFromCloudRef.current) return;
+
+    const missingCommitted = vendors.filter((v) => {
+      if (reconciledVendorIdsRef.current.has(v.id)) return false;
+      if (!isVendorCommittedToBudget(v)) return false;
+      if ((Number(v.agreedAmount) || 0) <= 0 && (Number(v.depositPaid) || 0) <= 0) return false;
+      const normName = v.name.trim().toLowerCase();
+      const hasBudgetMatch = budgetItems.some(
+        (b) =>
+          b.vendorId === v.id ||
+          (normName.length > 0 && b.title.trim().toLowerCase() === normName)
+      );
+      return !hasBudgetMatch;
+    });
+
+    if (missingCommitted.length === 0) return;
+
+    missingCommitted.forEach((v) => reconciledVendorIdsRef.current.add(v.id));
+
+    const wId = wedding?.id || 'w-current';
+    const fallbackDate = wedding?.startDate || new Date().toISOString().split('T')[0];
+
+    setBudgetItems((prev) => {
+      let next = prev;
+      for (const v of missingCommitted) {
+        next = syncVendorIntoBudgetItems(v, next, wId, fallbackDate);
+      }
+      return next;
+    });
+  }, [mounted, user, userRole, vendors, budgetItems, wedding?.id, wedding?.startDate]);
+
   // 4. Force Cloud Sync helper (with verified status and error reporting)
   const forceCloudSync = useCallback(async (): Promise<{ success: boolean; error?: string }> => {
     if (!isFirebaseConfigured || !db || !user) {
@@ -1488,7 +1671,33 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const updateBudgetItem = (id: string, updated: Partial<BudgetItem>) => {
+    const existing = budgetItems.find((b) => b.id === id);
     setBudgetItems((prev) => prev.map((b) => (b.id === id ? { ...b, ...updated } : b)));
+
+    if (
+      existing?.vendorId &&
+      (updated.actualCost !== undefined || updated.paidAmount !== undefined)
+    ) {
+      const targetVendorId = existing.vendorId;
+      setVendors((prev) =>
+        prev.map((v) => {
+          if (v.id !== targetVendorId) return v;
+          const nextAgreed =
+            updated.actualCost !== undefined ? Math.max(0, Number(updated.actualCost) || 0) : v.agreedAmount;
+          const nextDeposit =
+            updated.paidAmount !== undefined ? Math.max(0, Number(updated.paidAmount) || 0) : v.depositPaid;
+          return {
+            ...v,
+            agreedAmount: nextAgreed,
+            depositPaid: nextDeposit,
+            installments:
+              updated.paidAmount !== undefined
+                ? syncVendorDepositInstallments(v.id, nextDeposit, v.installments, existing.paidBy)
+                : v.installments,
+          };
+        })
+      );
+    }
   };
 
   const deleteBudgetItem = (id: string) => {
@@ -1545,6 +1754,7 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         );
       }
     } else if (target.type === 'vendor') {
+      const targetVendor = vendors.find((v) => v.id === target.id);
       setVendors((prev) =>
         prev.map((v) => {
           if (v.id !== target.id) return v;
@@ -1560,26 +1770,44 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         })
       );
 
-      setBudgetItems((prev) =>
-        prev.map((b) => {
-          if (b.vendorId !== target.id) return b;
-          const currentInsts = b.installments || [];
-          const updatedInsts = [...currentInsts, newInstallment];
-          const newPaid = updatedInsts.reduce((acc, inst) => acc + (Number(inst.amount) || 0), 0);
-          const newStatus: BudgetItem['status'] =
-            b.actualCost > 0 && newPaid >= b.actualCost
-              ? 'paid'
-              : newPaid > 0
-              ? 'partial'
-              : 'pending';
-          return {
-            ...b,
-            installments: updatedInsts,
-            paidAmount: newPaid,
-            status: newStatus,
-          };
-        })
-      );
+      setBudgetItems((prev) => {
+        const hasLinked = prev.some((b) => b.vendorId === target.id);
+        if (hasLinked) {
+          return prev.map((b) => {
+            if (b.vendorId !== target.id) return b;
+            const currentInsts = b.installments || [];
+            const updatedInsts = [...currentInsts, newInstallment];
+            const newPaid = updatedInsts.reduce((acc, inst) => acc + (Number(inst.amount) || 0), 0);
+            const newStatus: BudgetItem['status'] =
+              b.actualCost > 0 && newPaid >= b.actualCost
+                ? 'paid'
+                : newPaid > 0
+                ? 'partial'
+                : 'pending';
+            return {
+              ...b,
+              installments: updatedInsts,
+              paidAmount: newPaid,
+              status: newStatus,
+            };
+          });
+        }
+        if (!targetVendor) return prev;
+        const updatedInsts = [...(targetVendor.installments || []), newInstallment];
+        const newDeposit = updatedInsts.reduce((acc, inst) => acc + (Number(inst.amount) || 0), 0);
+        const updatedVendor: Vendor = {
+          ...targetVendor,
+          installments: updatedInsts,
+          depositPaid: newDeposit,
+          status: targetVendor.status === 'shortlisted' ? 'confirmed' : targetVendor.status,
+        };
+        return syncVendorIntoBudgetItems(
+          updatedVendor,
+          prev,
+          wedding?.id || 'w-current',
+          wedding?.startDate || new Date().toISOString().split('T')[0]
+        );
+      });
     } else if (target.type === 'venue') {
       setVenues((prev) =>
         prev.map((v) => {
@@ -1725,20 +1953,56 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const addVendor = (vendorData: Omit<Vendor, 'id' | 'weddingId'>) => {
+    const newId = `v-${Date.now()}`;
+    const syncedInsts =
+      vendorData.installments && vendorData.installments.length > 0
+        ? vendorData.installments
+        : syncVendorDepositInstallments(newId, vendorData.depositPaid);
     const newVendor: Vendor = {
       ...vendorData,
-      id: `v-${Date.now()}`,
+      id: newId,
       weddingId: wedding?.id || 'w-current',
+      ...(syncedInsts.length > 0 ? { installments: syncedInsts } : {}),
     };
     setVendors((prev) => [...prev, newVendor]);
+    setBudgetItems((prev) =>
+      syncVendorIntoBudgetItems(
+        newVendor,
+        prev,
+        wedding?.id || 'w-current',
+        wedding?.startDate || new Date().toISOString().split('T')[0]
+      )
+    );
   };
 
   const updateVendor = (id: string, updated: Partial<Vendor>) => {
-    setVendors((prev) => prev.map((v) => (v.id === id ? { ...v, ...updated } : v)));
+    const existing = vendors.find((v) => v.id === id);
+    if (!existing) return;
+
+    const merged: Vendor = { ...existing, ...updated };
+    if (updated.depositPaid !== undefined && updated.installments === undefined) {
+      const nextInsts = syncVendorDepositInstallments(
+        id,
+        merged.depositPaid,
+        existing.installments
+      );
+      merged.installments = nextInsts.length > 0 ? nextInsts : undefined;
+    }
+
+    setVendors((prev) => prev.map((v) => (v.id === id ? merged : v)));
+    setBudgetItems((prev) =>
+      syncVendorIntoBudgetItems(
+        merged,
+        prev,
+        wedding?.id || 'w-current',
+        wedding?.startDate || new Date().toISOString().split('T')[0]
+      )
+    );
   };
 
   const deleteVendor = (id: string) => {
     setVendors((prev) => prev.filter((v) => v.id !== id));
+    setBudgetItems((prev) => prev.filter((b) => b.vendorId !== id));
   };
 
   const addShagunRecord = (recordData: Omit<ShagunRecord, 'id' | 'weddingId'>) => {
@@ -2164,6 +2428,7 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         )
       );
     } else if (targetType === 'vendor') {
+      const targetVendor = vendors.find((v) => v.id === targetId);
       setVendors((prev) =>
         prev.map((v) =>
           v.id === targetId
@@ -2171,6 +2436,7 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
                 ...v,
                 agreedAmount: cleanTotal,
                 depositPaid: paidTotal,
+                status: v.status === 'shortlisted' ? 'confirmed' : v.status,
                 notes: contractNotes ?? v.notes,
                 installments: derivedInstallments,
                 paymentSchedule,
@@ -2179,22 +2445,56 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         )
       );
 
-      setBudgetItems((prev) =>
-        prev.map((b) =>
-          b.vendorId === targetId
-            ? {
-                ...b,
-                estimatedCost: cleanTotal,
-                actualCost: cleanTotal,
-                paidAmount: paidTotal,
-                dueDate: nextUnpaid?.dueDate || b.dueDate,
-                status: computedStatus,
-                installments: derivedInstallments,
-                paymentSchedule,
-              }
-            : b
-        )
-      );
+      setBudgetItems((prev) => {
+        const hasLinked = prev.some((b) => b.vendorId === targetId);
+        if (hasLinked) {
+          return prev.map((b) =>
+            b.vendorId === targetId
+              ? {
+                  ...b,
+                  estimatedCost: cleanTotal,
+                  actualCost: cleanTotal,
+                  paidAmount: paidTotal,
+                  dueDate: nextUnpaid?.dueDate || b.dueDate,
+                  status: computedStatus,
+                  installments: derivedInstallments,
+                  paymentSchedule,
+                }
+              : b
+          );
+        }
+        const syntheticVendor: Vendor = targetVendor
+          ? {
+              ...targetVendor,
+              agreedAmount: cleanTotal,
+              depositPaid: paidTotal,
+              status: targetVendor.status === 'shortlisted' ? 'confirmed' : targetVendor.status,
+              notes: contractNotes ?? targetVendor.notes,
+              installments: derivedInstallments,
+              paymentSchedule,
+            }
+          : {
+              id: targetId,
+              weddingId: wedding?.id || 'w-current',
+              name: title,
+              category: 'Wedding Planner & Coordinator',
+              contactPerson: '',
+              phone: '',
+              agreedAmount: cleanTotal,
+              depositPaid: paidTotal,
+              status: 'confirmed',
+              notes: contractNotes || '',
+              deliverables: [],
+              installments: derivedInstallments,
+              paymentSchedule,
+            };
+        return syncVendorIntoBudgetItems(
+          syntheticVendor,
+          prev,
+          wedding?.id || 'w-current',
+          nextUnpaid?.dueDate || wedding?.startDate || new Date().toISOString().split('T')[0]
+        );
+      });
     }
   };
 
