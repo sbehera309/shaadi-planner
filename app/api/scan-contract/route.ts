@@ -693,40 +693,60 @@ function normalizeExtractedPayload(
 
 export async function POST(request: NextRequest) {
   try {
-    const formData = await request.formData();
-    const file = formData.get('file');
-    const hintCategory = String(formData.get('hintCategory') || '').trim() || undefined;
-
-    if (!file || !(file instanceof File)) {
-      return NextResponse.json({ error: 'No contract file provided.' }, { status: 400 });
-    }
-
-    if (file.size > 10 * 1024 * 1024) {
-      return NextResponse.json({ error: 'Contract file exceeds 10 MB limit.' }, { status: 400 });
-    }
-
-    const arrayBuffer = await file.arrayBuffer();
-    const uint8 = new Uint8Array(arrayBuffer);
-    const base64 = Buffer.from(arrayBuffer).toString('base64');
-    const mimeType = file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream');
-
-    // 1. Extract text from PDF (for both AI Gateway text path and zero-key fallback)
+    const contentType = request.headers.get('content-type') || '';
+    let fileName = 'contract.pdf';
+    let mimeType = 'application/pdf';
+    let hintCategory: string | undefined;
     let extractedText = '';
-    if (mimeType === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
-      try {
-        const result = await extractText(uint8, { mergePages: true });
-        extractedText = typeof result.text === 'string' ? result.text : '';
-      } catch (err) {
-        console.warn('PDF text extraction warning:', err);
+    let base64 = '';
+
+    if (contentType.includes('application/json')) {
+      const body = await request.json();
+      extractedText = typeof body?.extractedText === 'string' ? body.extractedText : '';
+      fileName = String(body?.fileName || 'contract.pdf');
+      mimeType = String(body?.mimeType || 'application/pdf');
+      hintCategory = String(body?.hintCategory || '').trim() || undefined;
+    } else {
+      const formData = await request.formData();
+      const file = formData.get('file');
+      hintCategory = String(formData.get('hintCategory') || '').trim() || undefined;
+
+      if (!file || !(file instanceof File)) {
+        return NextResponse.json({ error: 'No contract file provided.' }, { status: 400 });
+      }
+
+      if (file.size > 10 * 1024 * 1024) {
+        return NextResponse.json({ error: 'Contract file exceeds 10 MB limit.' }, { status: 400 });
+      }
+
+      fileName = file.name;
+      mimeType =
+        file.type ||
+        (file.name.toLowerCase().endsWith('.pdf')
+          ? 'application/pdf'
+          : 'application/octet-stream');
+
+      const arrayBuffer = await file.arrayBuffer();
+      const uint8 = new Uint8Array(arrayBuffer);
+      base64 = Buffer.from(arrayBuffer).toString('base64');
+
+      // 1. Extract text from PDF (for both AI Gateway text path and zero-key fallback)
+      if (mimeType === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+        try {
+          const result = await extractText(uint8, { mergePages: true });
+          extractedText = typeof result.text === 'string' ? result.text : '';
+        } catch (err) {
+          console.warn('PDF text extraction warning:', err);
+        }
       }
     }
 
-    const fallbackParsed = deterministicParseContract(extractedText, file.name, hintCategory);
+    const fallbackParsed = deterministicParseContract(extractedText, fileName, hintCategory);
 
     // 2. Try AI extraction (Gemini direct first, then Vercel AI Gateway)
     let aiRaw = await tryGeminiDirectExtraction({
       base64,
-      mimeType,
+      mimeType: base64 ? mimeType : 'text/plain',
       extractedText,
       hintCategory,
     });
@@ -737,7 +757,7 @@ export async function POST(request: NextRequest) {
     } else {
       aiRaw = await tryVercelAiGatewayExtraction({
         base64,
-        mimeType,
+        mimeType: base64 ? mimeType : 'text/plain',
         extractedText,
         hintCategory,
       });

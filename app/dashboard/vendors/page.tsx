@@ -16,6 +16,7 @@ import {
   fetchContractBlob,
   mapVendorCategoryToContractCategory,
 } from '@/lib/contractVault';
+import { scanContractViaApi } from '@/lib/scanContractClient';
 import { PRELOADED_CURATED_VENDORS } from '@/lib/preloadedVendors';
 import { Modal } from '@/components/Modal';
 import { ShortlistBudgetModal } from '@/components/ShortlistBudgetModal';
@@ -373,20 +374,8 @@ function VendorsPageInner() {
     setPendingScannedFile(options?.skipAutoArchive ? null : file);
 
     try {
-      const fd = new FormData();
-      fd.append('file', file);
       const hint = activeTarget?.category || sectionConfig?.defaultCategory || formData.category;
-      if (hint) fd.append('hintCategory', hint);
-
-      const res = await fetch('/api/scan-contract', {
-        method: 'POST',
-        body: fd,
-      });
-      const json = await res.json();
-      if (!res.ok || !json?.extracted) {
-        throw new Error(json?.error || 'Could not scan contract.');
-      }
-
+      const json = await scanContractViaApi({ file, hintCategory: hint });
       const ext = json.extracted;
       setScannedCuratedId(ext.curatedVendorId || activeTarget?.curatedVendorId);
 

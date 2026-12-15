@@ -11,6 +11,7 @@ import {
   formatFileSize,
   mapVendorCategoryToContractCategory,
 } from '@/lib/contractVault';
+import { scanContractViaApi } from '@/lib/scanContractClient';
 import { PrivateFinancialLock } from '@/components/PrivateFinancialLock';
 import { Modal } from '@/components/Modal';
 import {
@@ -204,14 +205,7 @@ export default function ContractsVaultPage() {
     setUploadSuccess(null);
 
     try {
-      const fd = new FormData();
-      fd.append('file', selectedFile);
-      const res = await fetch('/api/scan-contract', { method: 'POST', body: fd });
-      const json = await res.json();
-      if (!res.ok || !json?.extracted) {
-        throw new Error(json?.error || 'Could not scan contract.');
-      }
-
+      const json = await scanContractViaApi({ file: selectedFile });
       const ext = json.extracted;
       const normName = (s: string) =>
         s
@@ -373,14 +367,7 @@ export default function ContractsVaultPage() {
         type: contract.mimeType || 'application/pdf',
       });
 
-      const fd = new FormData();
-      fd.append('file', file);
-      const res = await fetch('/api/scan-contract', { method: 'POST', body: fd });
-      const json = await res.json();
-      if (!res.ok || !json?.extracted) {
-        throw new Error(json?.error || 'Could not scan stored contract.');
-      }
-
+      const json = await scanContractViaApi({ file });
       const ext = json.extracted;
       const normName = (s: string) =>
         s
