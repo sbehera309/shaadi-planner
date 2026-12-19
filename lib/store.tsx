@@ -223,6 +223,7 @@ const STORAGE_KEYS = {
   GUEST_GROUPS: 'shaadi_v5_custom_guest_groups',
   SEATING_PLAN: 'shaadi_v5_seating_plan',
   CONTRACTS: 'shaadi_v5_contracts',
+  LAST_UID: 'vivaah_last_signed_in_uid',
 };
 
 interface PrivateFinancialsDoc {
@@ -803,6 +804,43 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const userEmailLower = (user.email || '').toLowerCase().trim();
     let activeUnsubscribe: (() => void) | null = null;
     let cancelled = false;
+
+    // SECURITY: Isolate browser cache per Firebase UID so signing into a different/new account
+    // on the same device NEVER leaks or syncs a previous user's localStorage data!
+    try {
+      const lastUid = localStorage.getItem(STORAGE_KEYS.LAST_UID);
+      if (lastUid && lastUid !== user.uid) {
+        Object.values(STORAGE_KEYS).forEach((k) => {
+          if (k !== STORAGE_KEYS.LAST_UID) localStorage.removeItem(k);
+        });
+        localStorage.removeItem('shaadi_scenario_selected_venue_id');
+        localStorage.removeItem('shaadi_scenario_included_vendors');
+        isApplyingRemoteRef.current = true;
+        hasHydratedFromCloudRef.current = false;
+        privateFinancialsRef.current = null;
+        reconciledVendorIdsRef.current.clear();
+        setWedding(null);
+        setEvents([]);
+        setGuests([]);
+        setCustomGuestGroups([]);
+        setSeatingPlan(null);
+        setBudgetItems([]);
+        setVendors([]);
+        setShagunRecords([]);
+        setContracts([]);
+        setRooms([]);
+        setVenues([]);
+        setTourPlan(null);
+        setOfficialSangeetVenueState(null);
+        setScenarioSelection({});
+        setCollaborators([]);
+        setActiveWeddingDocId(null);
+        setTimeout(() => {
+          isApplyingRemoteRef.current = false;
+        }, 300);
+      }
+      localStorage.setItem(STORAGE_KEYS.LAST_UID, user.uid);
+    } catch {}
 
     const resolveAndSubscribe = async () => {
       try {

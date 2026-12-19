@@ -1419,7 +1419,7 @@ export const PRELOADED_CURATED_VENDORS: CuratedVendor[] = [
     serviceRegions: ['NJ', 'NY', 'PA', 'DE', 'Destination'],
     priceTier: '$$$$',
     priceStartingAt: 3000,
-    typicalPackagePrice: 5140,
+    typicalPackagePrice: 3600,
     priceUnit: 'package',
     pricingHeadline: 'Elite Double Diamond: $3,000 + $150/Service Bridal Party + 20% Mandatory Gratuity',
     historicalPricingBreakdown: [
@@ -1511,7 +1511,7 @@ export const PRELOADED_CURATED_VENDORS: CuratedVendor[] = [
         hours: 'Morning prep',
         teamSize: 'Party Artists (1 per 6 svcs)',
         rate: '$150/svc',
-        priceLabel: '$600 (2 Makeup + 2 Hair)',
+        priceLabel: '$150/service',
       },
       {
         id: 'cb-reception-party',
@@ -1519,15 +1519,15 @@ export const PRELOADED_CURATED_VENDORS: CuratedVendor[] = [
         hours: 'Afternoon prep',
         teamSize: 'Party Artists (1 per 6 svcs)',
         rate: '$150/svc',
-        priceLabel: '$600 (2 Makeup + 2 Hair)',
+        priceLabel: '$150/service',
       },
       {
         id: 'cb-travel-gratuity',
         eventName: 'Artist Travel Fees + Mandatory 20% Gratuity',
         hours: 'Contract fees',
-        teamSize: '2 Artists',
+        teamSize: 'Per artist',
         rate: '$50/artist + 20%',
-        priceLabel: '$940 ($100 travel + $840 tip)',
+        priceLabel: '20% on services + travel',
       },
     ],
     defaultAddOns: [

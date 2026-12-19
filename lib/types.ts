@@ -4,7 +4,7 @@ export type CollaboratorRole = 'owner' | 'editor' | 'viewer';
 
 export interface WeddingCollaborator {
   email: string; // normalized lowercase
-  name?: string; // e.g., "Shital", "Mom & Dad", "Wedding Planner"
+  name?: string; // e.g., "Partner", "Mom & Dad", "Wedding Planner"
   role: 'editor' | 'viewer';
   addedAt: string; // ISO timestamp
   addedByEmail?: string;

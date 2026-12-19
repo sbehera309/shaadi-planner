@@ -148,7 +148,7 @@ export const ShareCollaboratorsModal: React.FC<ShareCollaboratorsModalProps> = (
                   type="text"
                   value={nameInput}
                   onChange={(e) => setNameInput(e.target.value)}
-                  placeholder="e.g. Shital, Parents, Planner"
+                  placeholder="e.g. Partner, Parents, Planner"
                   className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white focus:outline-hidden focus:ring-2 focus:ring-rose-500 font-medium"
                 />
               </div>

@@ -74,8 +74,8 @@ Extract structured vendor details from the uploaded contract or quote into stric
     { "id": "ao-1", "name": "Optional / Day-Of Add-On Name", "price": 300, "notes": "short note", "selected": false }
   ],
   "paymentSchedule": [
-    { "id": "ms-1", "label": "Retainer / Initial Deposit", "amount": 2570, "dueDate": "2026-12-17", "status": "scheduled", "paidBy": "split_50_50", "notes": "50% retainer due upon signing" },
-    { "id": "ms-2", "label": "Final Balance Payment", "amount": 2570, "dueDate": "2027-08-04", "status": "scheduled", "paidBy": "split_50_50", "notes": "Due 30 days prior to event" }
+    { "id": "ms-1", "label": "Retainer / Initial Deposit", "amount": 2000, "dueDate": "2027-01-15", "status": "scheduled", "paidBy": "split_50_50", "notes": "50% retainer due upon signing" },
+    { "id": "ms-2", "label": "Final Balance Payment", "amount": 2000, "dueDate": "2027-09-15", "status": "scheduled", "paidBy": "split_50_50", "notes": "Due 30 days prior to event" }
   ]
 }
 
@@ -237,14 +237,14 @@ function parseFlexibleDate(raw: string): string {
   const trimmed = raw.trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
 
-  // "Dec 17, 2026" or "August 4, 2027"
+  // "Jan 15, 2027" or "September 15, 2027"
   const mdyText = trimmed.match(/^([A-Za-z]+)\.?\s+(\d{1,2}),?\s+(\d{4})$/);
   if (mdyText) {
     const m = MONTH_MAP[mdyText[1].toLowerCase()];
     if (m) return toIsoDate(parseInt(mdyText[3], 10), m, parseInt(mdyText[2], 10));
   }
 
-  // "09.03.2027" or "09/03/2027" or "09-03-2027" (US MM/DD/YYYY)
+  // "10.15.2027" or "10/15/2027" or "10-15-2027" (US MM/DD/YYYY)
   const numeric = trimmed.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})$/);
   if (numeric) {
     return toIsoDate(
@@ -281,7 +281,7 @@ function extractPaymentScheduleFromText(
   const effectivePaid = Math.max(Number(depositPaid) || 0, Number(existingDepositPaid) || 0);
   const remainingBalance = Math.max(0, effectiveAgreed - effectivePaid);
 
-  // Pattern 1: "On Dec 17, 2026, in the amount of $2,570.00"
+  // Pattern 1: "On Jan 15, 2027, in the amount of $2,000.00"
   const onDateAmtRegex =
     /On\s+([A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{4}),?\s+in\s+the\s+amount\s+of\s+\$\s*([0-9,]+(?:\.[0-9]{2})?)/gi;
   let match: RegExpExecArray | null;
@@ -304,7 +304,7 @@ function extractPaymentScheduleFromText(
     }
   }
 
-  // Pattern 2a: Date before dollar amount ("due 08/04/2027 ... $2,570")
+  // Pattern 2a: Date before dollar amount ("due 09/15/2027 ... $2,000")
   if (milestones.length === 0) {
     const dueLineRegex =
       /(?:retainer|deposit|installment|milestone|final\s+balance|balance\s+due|payment)[^\n]{0,60}?(?:on|by|due)?\s*([A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}[./-]\d{1,2}[./-]\d{2,4})[^\n]{0,40}?\$\s*([0-9,]+(?:\.[0-9]{2})?)/gi;

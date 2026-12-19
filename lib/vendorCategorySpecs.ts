@@ -117,7 +117,7 @@ export const VENDOR_CATEGORY_SPECS: Record<Vendor['category'], VendorCategorySpe
       { key: 'gettingReadySchedule', label: 'Getting-Ready Locations & Start/End Times', shortLabel: 'Prep Schedule', type: 'text', placeholder: 'e.g. Host Hotel · Ready by 7:30 AM (Ceremony) / 4:30 PM (Reception)' },
       { key: 'bridesmaidsRate', label: 'Bridal Party & Family Service Rates', shortLabel: 'Party Rates', type: 'text', placeholder: 'e.g. $150 Makeup · $150 Hair per event · $15 Lashes · Kids <5 rate' },
       { key: 'artistAllocation', label: 'Artist Count & Allocation Rule', shortLabel: 'Artists', type: 'text', placeholder: 'e.g. 1 Lead Bridal Artist + 1 Party Artist per 6 services' },
-      { key: 'gratuityPolicy', label: 'Mandatory Gratuity / Tax', shortLabel: 'Gratuity', type: 'text', placeholder: 'e.g. 20% Mandatory Gratuity on total services ($840)' },
+      { key: 'gratuityPolicy', label: 'Mandatory Gratuity / Tax', shortLabel: 'Gratuity', type: 'text', placeholder: 'e.g. 20% Mandatory Gratuity on total services' },
       { key: 'travelAndHotelPolicy', label: 'Travel Fees & Artist Hotel Room Policy', shortLabel: 'Travel & Hotel', type: 'text', placeholder: 'e.g. $50/artist travel · Hotel room required if start <9:30 AM or 1.5h+ drive' },
       { key: 'mealsAndOvertime', label: 'Meals, Overtime & Location Move Fees', shortLabel: 'Overtime / Moves', type: 'text', placeholder: 'e.g. Event meals + $50/day · $100/30min overtime · $300/artist move' },
       { key: 'keyDeadlines', label: 'Headcount, Roster & Final Balance Deadlines', shortLabel: 'Deadlines', type: 'text', placeholder: 'e.g. Counts: 120d prior · Names/Allergies: 60d prior · Balance: 30d prior' },

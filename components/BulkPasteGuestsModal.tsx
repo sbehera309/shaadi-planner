@@ -40,7 +40,7 @@ interface ParsedGuestEntry {
 const stripLeadingListMarkers = (rawLine: string): string => {
   let clean = rawLine.trim();
   let prev = '';
-  // Loop in case a line has combined markers like "- 1. Drew" or "• [ ] 2.Naveed"
+  // Loop in case a line has combined markers like "- 1. Aarav" or "• [ ] 2.Meera"
   while (clean !== prev) {
     prev = clean;
     clean = clean
@@ -48,13 +48,13 @@ const stripLeadingListMarkers = (rawLine: string): string => {
       .replace(/^(?:\[\s*[xX✓✔]?\s*\]|[☐☑✓✔])\s*/, '')
       // Bullets: "- ", "• ", "* ", "– ", "— ", "· ", "◦ "
       .replace(/^[-•*–—·◦▪▫▸►]\s*/, '')
-      // Numbered prefixes: "1. Drew", "2.Naveed", "1) Drew", "(1) Drew", "#1. Drew", "1: Drew", "1 - Drew"
+      // Numbered prefixes: "1. Aarav", "2.Meera", "1) Aarav", "(1) Aarav", "#1. Aarav", "1: Aarav", "1 - Aarav"
       .replace(/^(?:#\s*)?(?:\(\d+\)|\d+\s*[\.\):\-–—])\s*/, '')
-      // "#1 Drew"
+      // "#1 Aarav"
       .replace(/^#\d+\s+/, '')
-      // Spreadsheet row number + tab: "1\tDrew"
+      // Spreadsheet row number + tab: "1\tAarav"
       .replace(/^\d+\t+/, '')
-      // Plain leading number + space before a name: "1 Drew", "2 Naveed"
+      // Plain leading number + space before a name: "1 Aarav", "2 Meera"
       .replace(/^\d+\s+(?=[A-Za-z])/, '')
       .trim();
   }
@@ -69,7 +69,7 @@ const parsePastedGuestList = (rawText: string): ParsedGuestEntry[] => {
     .map((l) => l.trim())
     .filter(Boolean);
 
-  // Also split inline numbered lists on a single line, e.g. "1. Drew 2. Naveed 3. Priya" or "1.Drew 2.Naveed"
+  // Also split inline numbered lists on a single line, e.g. "1. Aarav 2. Meera 3. Priya" or "1.Aarav 2.Meera"
   lines = lines.flatMap((line) => {
     if (/^\s*(?:#\s*)?\d+[\.\)]\s*/.test(line)) {
       return line
@@ -220,7 +220,7 @@ export const BulkPasteGuestsModal: React.FC<BulkPasteGuestsModalProps> = ({
         <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200/80 flex items-start gap-2.5">
           <ClipboardPaste className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
           <div className="text-amber-950 leading-relaxed">
-            Paste names from Notes, WhatsApp, or Excel — <strong>one per line</strong>, numbered lists (<code className="px-1 py-0.5 bg-white rounded border border-amber-200">1. Drew</code>, <code className="px-1 py-0.5 bg-white rounded border border-amber-200">2.Naveed</code>), or comma-separated. Numbers &amp; bullets are stripped automatically, and optional counts like <code className="px-1 py-0.5 bg-white rounded border border-amber-200">Patel Family (4)</code> are detected.
+            Paste names from Notes, WhatsApp, or Excel — <strong>one per line</strong>, numbered lists (<code className="px-1 py-0.5 bg-white rounded border border-amber-200">1. Aarav</code>, <code className="px-1 py-0.5 bg-white rounded border border-amber-200">2.Meera</code>), or comma-separated. Numbers &amp; bullets are stripped automatically, and optional counts like <code className="px-1 py-0.5 bg-white rounded border border-amber-200">Shah Family (4)</code> are detected.
           </div>
         </div>
 
@@ -234,7 +234,7 @@ export const BulkPasteGuestsModal: React.FC<BulkPasteGuestsModalProps> = ({
             required
             value={rawText}
             onChange={(e) => setRawText(e.target.value)}
-            placeholder={`Example:\n1. Drew\n2.Naveed\n3. Rohan & Priya Shah\n4. Mehta Family (4)`}
+            placeholder={`Example:\n1. Aarav\n2.Meera\n3. Rohan & Priya Shah\n4. Mehta Family (4)`}
             className="w-full px-3.5 py-2.5 rounded-2xl border border-stone-300 bg-white focus:outline-hidden focus:ring-2 focus:ring-rose-500 font-medium text-xs leading-relaxed"
           />
 
