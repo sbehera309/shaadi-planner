@@ -40,10 +40,13 @@ export const ExcelSyncModal: React.FC<ExcelSyncModalProps> = ({
     venues,
     officialSangeetVenue,
     seatingPlan,
+    contracts,
+    isReadOnly,
     importFullWeddingData,
   } = useWedding();
 
   const [activeTab, setActiveTab] = useState<'export' | 'import'>(defaultTab);
+  const [isExporting, setIsExporting] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isParsing, setIsParsing] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
@@ -52,19 +55,26 @@ export const ExcelSyncModal: React.FC<ExcelSyncModalProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleExport = () => {
-    exportWeddingToExcel({
-      wedding,
-      events,
-      budgetItems,
-      guests,
-      vendors,
-      shagunRecords,
-      rooms,
-      venues,
-      officialSangeetVenue,
-      seatingPlan,
-    });
+  const handleExport = async () => {
+    setIsExporting(true);
+    try {
+      await exportWeddingToExcel({
+        wedding,
+        events,
+        budgetItems,
+        guests,
+        vendors,
+        shagunRecords,
+        rooms,
+        venues,
+        officialSangeetVenue,
+        seatingPlan,
+        contracts,
+        isReadOnly,
+      });
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -155,10 +165,10 @@ export const ExcelSyncModal: React.FC<ExcelSyncModalProps> = ({
               <FileSpreadsheet className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
               <div>
                 <h4 className="font-bold text-emerald-950 text-sm">
-                  Complete 10-Sheet Formula-Powered Master Workbook
+                  Styled Executive Workbook — Excel &amp; Google Sheets Ready
                 </h4>
                 <p className="text-[11px] text-emerald-900 leading-relaxed mt-0.5">
-                  Downloads a Microsoft Excel (.xlsx) workbook with live cross-sheet <code>SUM</code>/<code>SUMIF</code> formulas, currency formatting, auto-fitted columns, and filter dropdowns—ready for Excel, Google Sheets, and Apple Numbers.
+                  Downloads a professionally formatted <code>.xlsx</code> workbook with color-coded worksheet tabs, frozen headers, AutoFilters, status &amp; tier color badges, accounting totals, and universal live formulas (<code>SUM</code>, <code>SUMIF</code>, <code>COUNTIF</code>, <code>IFERROR</code>) that work identically in Microsoft Excel and Google Sheets.
                 </p>
               </div>
             </div>
@@ -168,56 +178,73 @@ export const ExcelSyncModal: React.FC<ExcelSyncModalProps> = ({
               <span className="font-bold text-stone-700 block">Worksheets included in this export:</span>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
                 <div className="p-2.5 rounded-xl border border-stone-200 bg-stone-50/50 flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  <span><strong>1. Wedding Overview:</strong> Live Formula KPIs, Venues &amp; Tiers</span>
+                  <span className="w-2 h-2 rounded-full bg-rose-800" />
+                  <span><strong>Overview &amp; Summary:</strong> Executive KPIs, Venues &amp; Guest Tiers</span>
                 </div>
                 <div className="p-2.5 rounded-xl border border-stone-200 bg-stone-50/50 flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  <span><strong>2. Itinerary &amp; Timings:</strong> {events.length} Ceremonies &amp; Checklists</span>
+                  <span className="w-2 h-2 rounded-full bg-purple-600" />
+                  <span><strong>Events &amp; Itinerary:</strong> {events.length} Ceremonies &amp; Checklists</span>
                 </div>
                 <div className="p-2.5 rounded-xl border border-stone-200 bg-stone-50/50 flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  <span><strong>3. Budget &amp; Splits:</strong> {budgetItems.length} Expenses &amp; Live Totals</span>
+                  <span className="w-2 h-2 rounded-full bg-indigo-600" />
+                  <span><strong>Event Timelines:</strong> Minute-by-Minute Run-of-Show &amp; Parallel Blocks</span>
+                </div>
+                {!isReadOnly && (
+                  <div className="p-2.5 rounded-xl border border-stone-200 bg-stone-50/50 flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-emerald-600" />
+                    <span><strong>Budget &amp; Payments:</strong> {budgetItems.length} Expenses &amp; Live Totals</span>
+                  </div>
+                )}
+                {!isReadOnly && (
+                  <div className="p-2.5 rounded-xl border border-stone-200 bg-stone-50/50 flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-amber-600" />
+                    <span><strong>Payment Schedule:</strong> Reminders &amp; Installment Ledger</span>
+                  </div>
+                )}
+                <div className="p-2.5 rounded-xl border border-stone-200 bg-stone-50/50 flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-rose-600" />
+                  <span><strong>Vendors Directory:</strong> {vendors.length} Vendors &amp; Package Specs</span>
                 </div>
                 <div className="p-2.5 rounded-xl border border-stone-200 bg-stone-50/50 flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  <span><strong>4. Payment Milestones:</strong> Paid vs. Upcoming Installments</span>
+                  <span className="w-2 h-2 rounded-full bg-teal-600" />
+                  <span><strong>Venues:</strong> {venues.length} Main &amp; Sangeet Venues</span>
                 </div>
                 <div className="p-2.5 rounded-xl border border-stone-200 bg-stone-50/50 flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  <span><strong>5. Guest List &amp; RSVPs:</strong> {guests.length} Guests, Groups &amp; Tier A/B/C</span>
+                  <span className="w-2 h-2 rounded-full bg-sky-600" />
+                  <span><strong>Guest List:</strong> {guests.length} Guests, Tier A/B/C &amp; Per-Event RSVPs</span>
                 </div>
                 <div className="p-2.5 rounded-xl border border-stone-200 bg-stone-50/50 flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  <span><strong>6. Reception Seating Chart:</strong> {seatingPlan?.tables?.length || 0} Tables &amp; Floor Zones</span>
+                  <span className="w-2 h-2 rounded-full bg-violet-600" />
+                  <span><strong>Seating Chart:</strong> {seatingPlan?.tables?.length || 0} Reception Tables</span>
                 </div>
                 <div className="p-2.5 rounded-xl border border-stone-200 bg-stone-50/50 flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  <span><strong>7. Vendors &amp; Contracts:</strong> {vendors.length} Vendors, Quote Specs &amp; Add-Ons</span>
+                  <span className="w-2 h-2 rounded-full bg-slate-600" />
+                  <span><strong>Rooms &amp; Logistics:</strong> {rooms.length} Hotel Rooms</span>
                 </div>
-                <div className="p-2.5 rounded-xl border border-stone-200 bg-stone-50/50 flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  <span><strong>8. Wedding Gifts:</strong> {shagunRecords.length} Shagun Records</span>
-                </div>
-                <div className="p-2.5 rounded-xl border border-stone-200 bg-stone-50/50 flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  <span><strong>9. Rooms &amp; Logistics:</strong> {rooms.length} Hotel Blocks &amp; Pickups</span>
-                </div>
-                <div className="p-2.5 rounded-xl border border-stone-200 bg-stone-50/50 flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  <span><strong>10. Venues &amp; Site Tours:</strong> {venues.length} Scouted Venues</span>
-                </div>
+                {!isReadOnly && (
+                  <div className="p-2.5 rounded-xl border border-stone-200 bg-stone-50/50 flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-amber-800" />
+                    <span><strong>Contracts Vault:</strong> {contracts.length} Stored Contract Copies</span>
+                  </div>
+                )}
+                {!isReadOnly && (
+                  <div className="p-2.5 rounded-xl border border-stone-200 bg-stone-50/50 flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-pink-600" />
+                    <span><strong>Gifts &amp; Shagun:</strong> {shagunRecords.length} Records</span>
+                  </div>
+                )}
               </div>
             </div>
 
             <div className="pt-2 flex justify-end">
               <button
                 type="button"
+                disabled={isExporting}
                 onClick={handleExport}
-                className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 hover:opacity-95 text-white font-bold text-xs shadow-md transition-all"
+                className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 hover:opacity-95 disabled:opacity-60 text-white font-bold text-xs shadow-md transition-all cursor-pointer"
               >
                 <Download className="w-4 h-4" />
-                <span>Download Master Excel File (.xlsx)</span>
+                <span>{isExporting ? 'Building Styled Workbook...' : 'Download Master Excel File (.xlsx)'}</span>
               </button>
             </div>
           </div>
