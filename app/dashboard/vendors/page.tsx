@@ -20,6 +20,12 @@ import { scanContractViaApi } from '@/lib/scanContractClient';
 import { PRELOADED_CURATED_VENDORS } from '@/lib/preloadedVendors';
 import { Modal } from '@/components/Modal';
 import { ShortlistBudgetModal } from '@/components/ShortlistBudgetModal';
+import {
+  VendorCompareModal,
+  ComparableVendorItem,
+  normalizeCuratedForCompare,
+  normalizeUserVendorForCompare,
+} from '@/components/VendorCompareModal';
 import { useShortlistBudget } from '@/lib/useShortlistBudget';
 import {
   VendorCategoryDetailsEditor,
@@ -58,6 +64,7 @@ import {
   Loader2,
   Wand2,
   Bell,
+  Scale,
 } from 'lucide-react';
 import { RecordPaymentModal } from '@/components/RecordPaymentModal';
 
@@ -193,6 +200,34 @@ function VendorsPageInner() {
   // Tab 2 Status Filter
   const [statusFilter, setStatusFilter] = useState<'all' | 'shortlisted' | 'negotiating' | 'contacted' | 'confirmed' | 'completed'>('all');
   const [isSimulatorOpen, setIsSimulatorOpen] = useState(false);
+
+  // Side-by-Side Vendor Quote Comparison (up to 3 vendors)
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [isCompareOpen, setIsCompareOpen] = useState(false);
+
+  const toggleCompareId = (id: string) => {
+    setCompareIds((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (prev.length >= 3) return [...prev.slice(1), id];
+      return [...prev, id];
+    });
+  };
+
+  const compareItems: ComparableVendorItem[] = useMemo(() => {
+    const out: ComparableVendorItem[] = [];
+    for (const id of compareIds) {
+      if (id.startsWith('curated:')) {
+        const cid = id.replace('curated:', '');
+        const found = PRELOADED_CURATED_VENDORS.find((v) => v.id === cid);
+        if (found) out.push(normalizeCuratedForCompare(found));
+      } else if (id.startsWith('vendor:')) {
+        const vid = id.replace('vendor:', '');
+        const found = vendors.find((v) => v.id === vid);
+        if (found) out.push(normalizeUserVendorForCompare(found, isReadOnly));
+      }
+    }
+    return out;
+  }, [compareIds, vendors, isReadOnly]);
 
   // Shortlist Budget Scenario
   const {
@@ -1074,15 +1109,30 @@ function VendorsPageInner() {
 
                     {/* Actions Bar */}
                     <div className="mt-5 pt-3.5 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <button
-                        type="button"
-                        onClick={() => setInspectingVendor(vendor)}
-                        className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 font-semibold transition-colors tap-button active:scale-95 cursor-pointer"
-                      >
-                        <Info className="w-3.5 h-3.5 text-stone-500" />
-                        <span>Rates & Fine Print</span>
-                        <ChevronRight className="w-3 h-3 text-stone-400" />
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setInspectingVendor(vendor)}
+                          className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 font-semibold transition-colors tap-button active:scale-95 cursor-pointer"
+                        >
+                          <Info className="w-3.5 h-3.5 text-stone-500" />
+                          <span>Rates & Fine Print</span>
+                          <ChevronRight className="w-3 h-3 text-stone-400" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleCompareId(`curated:${vendor.id}`)}
+                          className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold transition-colors cursor-pointer ${
+                            compareIds.includes(`curated:${vendor.id}`)
+                              ? 'bg-rose-700 text-white border-rose-700'
+                              : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-50'
+                          }`}
+                          title="Compare up to 3 vendors side-by-side"
+                        >
+                          <Scale className="w-3 h-3" />
+                          <span>{compareIds.includes(`curated:${vendor.id}`) ? 'Comparing' : 'Compare'}</span>
+                        </button>
+                      </div>
 
                       <div className="flex items-center gap-2">
                         {isShortlisted ? (
@@ -1384,6 +1434,19 @@ function VendorsPageInner() {
                           <p className="text-xs text-stone-500">Contact: {vendor.contactPerson}</p>
                         </div>
                         <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => toggleCompareId(`vendor:${vendor.id}`)}
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
+                              compareIds.includes(`vendor:${vendor.id}`)
+                                ? 'bg-rose-700 text-white border-rose-700'
+                                : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-50'
+                            }`}
+                            title="Compare quote side-by-side"
+                          >
+                            <Scale className="w-3 h-3" />
+                            <span>{compareIds.includes(`vendor:${vendor.id}`) ? 'Selected' : 'Compare'}</span>
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleOpenEdit(vendor)}
@@ -2219,6 +2282,41 @@ function VendorsPageInner() {
         isOpen={isSimulatorOpen}
         onClose={() => setIsSimulatorOpen(false)}
       />
+
+      {/* Side-by-Side Vendor Quote Comparison Modal */}
+      <VendorCompareModal
+        isOpen={isCompareOpen}
+        onClose={() => setIsCompareOpen(false)}
+        items={compareItems}
+        onRemoveItem={(id) => setCompareIds((prev) => prev.filter((x) => x !== id))}
+        onClearAll={() => setCompareIds([])}
+        isReadOnly={isReadOnly}
+      />
+
+      {/* Floating Compare Tray */}
+      {compareItems.length > 0 && (
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 rounded-2xl bg-stone-900 text-white px-4 py-2.5 shadow-xl border border-stone-700">
+          <Scale className="w-4 h-4 text-amber-400 shrink-0" />
+          <span className="text-xs font-medium">
+            {compareItems.length}/3 selected: {compareItems.map((i) => i.name).join(' vs ')}
+          </span>
+          <button
+            type="button"
+            disabled={compareItems.length < 2}
+            onClick={() => setIsCompareOpen(true)}
+            className="px-3 py-1 rounded-xl bg-amber-500 text-stone-950 font-bold text-xs hover:bg-amber-400 disabled:opacity-40 cursor-pointer"
+          >
+            Compare ({compareItems.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setCompareIds([])}
+            className="text-xs text-stone-400 hover:text-white cursor-pointer"
+          >
+            Clear
+          </button>
+        </div>
+      )}
 
       {/* Record Payment Installment Modal for Vendor */}
       {(() => {

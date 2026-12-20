@@ -12,6 +12,7 @@ import {
 } from '@/components/ContractAndPaymentsModal';
 import { UpcomingPaymentsWidget } from '@/components/UpcomingPaymentsWidget';
 import { ShortlistBudgetModal } from '@/components/ShortlistBudgetModal';
+import { TippingCalculatorModal } from '@/components/TippingCalculatorModal';
 import { AnimatedBudgetNumber } from '@/components/AnimatedBudgetNumber';
 import { useShortlistBudget } from '@/lib/useShortlistBudget';
 import {
@@ -35,6 +36,7 @@ import {
   Search,
   CheckCircle2,
   Receipt,
+  Banknote,
 } from 'lucide-react';
 
 interface DesiExpensePreset {
@@ -351,6 +353,7 @@ export default function BudgetPage() {
   const [payingItem, setPayingItem] = useState<BudgetItem | null>(null);
   const [activeBudgetTab, setActiveBudgetTab] = useState<'expenses' | 'payment_log'>('expenses');
   const [paymentLogSearch, setPaymentLogSearch] = useState<string>('');
+  const [isTippingOpen, setIsTippingOpen] = useState(false);
 
   // Calculations
   const totalTarget = wedding?.targetBudget || 0;
@@ -447,7 +450,14 @@ export default function BudgetPage() {
             Track deposits, vendor installments, and clear side-wise splits between Ladkewale & Ladkiwale.
           </p>
         </div>
-        <div className="flex items-center gap-2.5 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+          <button
+            onClick={() => setIsTippingOpen(true)}
+            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-emerald-300 hover:border-emerald-500 text-stone-800 font-semibold text-xs shadow-xs hover:bg-emerald-50/50 transition-all duration-150 tap-button active:scale-95"
+          >
+            <Banknote className="w-4 h-4 text-emerald-700" />
+            <span>Tipping & Cash Envelopes</span>
+          </button>
           <button
             onClick={() => setIsCalculatorOpen(true)}
             className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-amber-300 hover:border-amber-500 text-stone-800 font-semibold text-xs shadow-xs hover:bg-amber-50/50 transition-all duration-150 tap-button active:scale-95"
@@ -1557,6 +1567,12 @@ export default function BudgetPage() {
         isOpen={Boolean(contractModalTarget)}
         onClose={() => setContractModalTarget(null)}
         target={contractModalTarget}
+      />
+
+      {/* Wedding-Day Tipping & Cash Envelope Calculator */}
+      <TippingCalculatorModal
+        isOpen={isTippingOpen}
+        onClose={() => setIsTippingOpen(false)}
       />
     </div>
   );

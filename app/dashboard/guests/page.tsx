@@ -16,6 +16,7 @@ import {
   inferSideFromGroup,
 } from '@/components/BulkPasteGuestsModal';
 import { ReceptionSeatingChart } from '@/components/ReceptionSeatingChart';
+import { WhatsAppBroadcastModal } from '@/components/WhatsAppBroadcastModal';
 import {
   Users,
   Plus,
@@ -39,6 +40,7 @@ import {
   X,
   Check,
   Armchair,
+  MessageCircle,
 } from 'lucide-react';
 
 export default function GuestsPage() {
@@ -67,6 +69,7 @@ export default function GuestsPage() {
   const [isPasteModalOpen, setIsPasteModalOpen] = useState(false);
   const [pasteDefaultGroup, setPasteDefaultGroup] = useState<string | undefined>(undefined);
   const [isNewGroupModalOpen, setIsNewGroupModalOpen] = useState(false);
+  const [isWhatsAppOpen, setIsWhatsAppOpen] = useState(false);
   const [newGroupName, setNewGroupName] = useState('');
 
   // Drag-and-Drop + Tap-to-Move state
@@ -338,6 +341,14 @@ export default function GuestsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setIsWhatsAppOpen(true)}
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-xs transition-all cursor-pointer"
+          >
+            <MessageCircle className="w-3.5 h-3.5" />
+            <span>WhatsApp Chaser</span>
+          </button>
           {!isReadOnly && (
             <>
               <button
@@ -1471,6 +1482,12 @@ export default function GuestsPage() {
           </div>
         </form>
       </Modal>
+
+      {/* WhatsApp RSVP Chaser & Broadcast Helper */}
+      <WhatsAppBroadcastModal
+        isOpen={isWhatsAppOpen}
+        onClose={() => setIsWhatsAppOpen(false)}
+      />
     </div>
   );
 }

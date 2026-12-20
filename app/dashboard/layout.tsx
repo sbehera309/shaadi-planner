@@ -5,6 +5,7 @@ import { Sidebar } from '@/components/Sidebar';
 import { Navbar } from '@/components/Navbar';
 import { MobileBottomNav } from '@/components/MobileBottomNav';
 import { CollaboratorBanner } from '@/components/CollaboratorBanner';
+import { AskVivaahCopilot } from '@/components/AskVivaahCopilot';
 
 export default function DashboardLayout({
   children,
@@ -32,6 +33,9 @@ export default function DashboardLayout({
 
       {/* Mobile Bottom Navigation Bar */}
       <MobileBottomNav onOpenMore={() => setIsMobileMenuOpen(true)} />
+
+      {/* Ask Vivaah AI Planning Copilot */}
+      <AskVivaahCopilot />
     </div>
   );
 }

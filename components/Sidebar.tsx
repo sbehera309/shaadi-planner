@@ -25,6 +25,8 @@ import {
   ListOrdered,
   ClipboardCheck,
   FileText,
+  Clapperboard,
+  Shirt,
 } from 'lucide-react';
 import { useWedding } from '@/lib/store';
 import { EditWeddingModal } from './EditWeddingModal';
@@ -77,6 +79,7 @@ const SidebarInner: React.FC<SidebarProps> = ({ isMobileOpen, onMobileClose }) =
         { label: 'Venues & Contracts', href: '/dashboard/venues', icon: Building2 },
         { label: 'Itinerary & Timings', href: '/dashboard/itinerary', icon: CalendarDays },
         { label: 'Event Timelines', href: '/dashboard/timelines', icon: ListOrdered },
+        { label: 'Day-Of Studio', href: '/dashboard/day-of', icon: Clapperboard },
       ],
     },
     {
@@ -103,6 +106,7 @@ const SidebarInner: React.FC<SidebarProps> = ({ isMobileOpen, onMobileClose }) =
       heading: 'Extras',
       items: [
         ...(!isReadOnly ? [{ label: 'Gifts', href: '/dashboard/shagun', icon: Gift }] : []),
+        { label: 'Outfits & Trousseau', href: '/dashboard/outfits', icon: Shirt },
         { label: 'Rooms & Logistics', href: '/dashboard/logistics', icon: Hotel },
         { label: 'Horoscope & Kundali', href: '/dashboard/horoscope', icon: Compass },
       ],

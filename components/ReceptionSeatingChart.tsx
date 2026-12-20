@@ -18,6 +18,10 @@ import {
   ArrowLeftRight,
   AlertTriangle,
   Plus,
+  QrCode,
+  ExternalLink,
+  Printer,
+  Copy,
 } from 'lucide-react';
 
 const createDefaultTables = (count: number, seatsPerTable: number): SeatingTable[] => {
@@ -34,7 +38,15 @@ const createDefaultTables = (count: number, seatsPerTable: number): SeatingTable
 };
 
 export const ReceptionSeatingChart: React.FC = () => {
-  const { guests, seatingPlan, saveSeatingPlan, isReadOnly } = useWedding();
+  const { wedding, guests, seatingPlan, saveSeatingPlan, isReadOnly } = useWedding();
+  const [isQrModalOpen, setIsQrModalOpen] = useState(false);
+  const [copiedQrLink, setCopiedQrLink] = useState(false);
+
+  const seatingPublicUrl = useMemo(() => {
+    const slug = wedding?.slug || 'our-wedding';
+    if (typeof window === 'undefined') return `/seating/${slug}`;
+    return `${window.location.origin}/seating/${slug}`;
+  }, [wedding?.slug]);
 
   // Initialize a live plan (either saved from Firebase or sensible 12-table default ready to customize)
   const activePlan: ReceptionFloorPlan = useMemo(() => {
@@ -507,29 +519,39 @@ export const ReceptionSeatingChart: React.FC = () => {
         </div>
 
         {/* Smart Actions */}
-        {!isReadOnly && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handleAutoSeatByGroup}
-              disabled={guests.length === 0}
-              className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-rose-700 to-amber-600 hover:opacity-95 disabled:opacity-40 text-white font-bold inline-flex items-center gap-1.5 shadow-xs"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-amber-200" />
-              <span>Auto-Seat by Group</span>
-            </button>
-            {totalSeatedPeople > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setIsQrModalOpen(true)}
+            className="px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-amber-300 font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+          >
+            <QrCode className="w-3.5 h-3.5" />
+            <span>QR Table Finder</span>
+          </button>
+          {!isReadOnly && (
+            <>
               <button
                 type="button"
-                onClick={handleClearAllSeats}
-                className="px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold inline-flex items-center gap-1"
+                onClick={handleAutoSeatByGroup}
+                disabled={guests.length === 0}
+                className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-rose-700 to-amber-600 hover:opacity-95 disabled:opacity-40 text-white font-bold inline-flex items-center gap-1.5 shadow-xs"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Clear Seats</span>
+                <Sparkles className="w-3.5 h-3.5 text-amber-200" />
+                <span>Auto-Seat by Group</span>
               </button>
-            )}
-          </div>
-        )}
+              {totalSeatedPeople > 0 && (
+                <button
+                  type="button"
+                  onClick={handleClearAllSeats}
+                  className="px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold inline-flex items-center gap-1"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Clear Seats</span>
+                </button>
+              )}
+            </>
+          )}
+        </div>
       </div>
 
       {/* Main 2-Pane Floor Plan Workspace */}
@@ -949,6 +971,73 @@ export const ReceptionSeatingChart: React.FC = () => {
             )}
           </div>
         )}
+      </Modal>
+
+      {/* QR Table Finder Easel Card Modal */}
+      <Modal
+        isOpen={isQrModalOpen}
+        onClose={() => setIsQrModalOpen(false)}
+        title="Reception QR — Find Your Table"
+      >
+        <div className="space-y-4 text-center">
+          <div className="rounded-2xl border-2 border-amber-300 bg-[#FAF6F0] p-6 space-y-3">
+            <div className="text-[11px] font-bold uppercase tracking-widest text-rose-800">
+              Scan to Find Your Seat
+            </div>
+            <h3 className="text-xl font-serif font-bold text-stone-900">
+              {wedding?.brideName && wedding?.groomName
+                ? `${wedding.brideName} & ${wedding.groomName}`
+                : 'Reception Seating'}
+            </h3>
+            <div className="inline-block bg-white p-3 rounded-2xl border border-stone-200 shadow-sm">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(
+                  seatingPublicUrl
+                )}`}
+                alt="QR code for reception seating lookup"
+                width={200}
+                height={200}
+                className="mx-auto"
+              />
+            </div>
+            <p className="text-xs text-stone-600 max-w-xs mx-auto">
+              Place this QR card at your Cocktail Hour entrance easel. Guests scan, type their name, and instantly see their Table Number &amp; Ballroom Zone — no phones or budgets exposed!
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard?.writeText(seatingPublicUrl);
+                setCopiedQrLink(true);
+                setTimeout(() => setCopiedQrLink(false), 1800);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-xs font-semibold text-stone-700 cursor-pointer"
+            >
+              {copiedQrLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedQrLink ? 'Link Copied' : 'Copy Lookup Link'}
+            </button>
+            <a
+              href={`/seating/${wedding?.slug || 'our-wedding'}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              Open Live Lookup
+            </a>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              Print Easel Card
+            </button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

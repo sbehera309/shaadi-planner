@@ -16,6 +16,7 @@ import {
   ContractTarget,
 } from '@/components/ContractAndPaymentsModal';
 import { UpcomingPaymentsWidget } from '@/components/UpcomingPaymentsWidget';
+import { DeadlineRadarWidget } from '@/components/DeadlineRadarWidget';
 import {
   EVENT_BLUEPRINTS,
   EventSortOrder,
@@ -800,6 +801,9 @@ export default function DashboardOverviewPage() {
           </div>
         </section>
       )}
+
+      {/* MASTER CONTRACT & DEADLINE COUNTDOWN RADAR (respects View-Only privacy) */}
+      {wedding && wedding.isConfigured && <DeadlineRadarWidget />}
 
       {/* UPCOMING PAYMENT REMINDERS (hidden for View-Only collaborators for privacy) */}
       {wedding && wedding.isConfigured && !isReadOnly && (

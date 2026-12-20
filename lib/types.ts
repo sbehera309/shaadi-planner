@@ -330,6 +330,103 @@ export interface ContractDocument {
 }
 
 // -------------------------------------------------------------
+// DAY-OF STUDIO (SANGEET, MC SCRIPT, PHOTO SHOTS, CALL SHEET & TIPS)
+// -------------------------------------------------------------
+export interface SangeetPerformance {
+  id: string;
+  title: string;
+  performers: string;
+  groupLabel: string; // e.g. "Bridesmaids", "Groom's Siblings", "Parents"
+  songName: string;
+  songUrl?: string;
+  durationMinutes: number;
+  rehearsalStatus: 'not_started' | 'practicing' | 'ready';
+  mcIntro?: string;
+  lightingCue?: string;
+}
+
+export interface McPronunciationEntry {
+  id: string;
+  personName: string;
+  phoneticGuide: string; // e.g. "Sun-deep Beh-hair-ah"
+  role: string; // e.g. "Groom's Parents", "Bridesmaid & Groomsman #1"
+  entranceSong?: string;
+  notes?: string;
+}
+
+export type PhotoShotPhase =
+  | 'getting_ready'
+  | 'first_look'
+  | 'baraat'
+  | 'ceremony'
+  | 'mandap_family'
+  | 'cocktail'
+  | 'reception';
+
+export interface PhotoShotItem {
+  id: string;
+  title: string;
+  phase: PhotoShotPhase;
+  participants: string;
+  wranglerName?: string;
+  priority: 'must_have' | 'nice_to_have';
+  completed: boolean;
+  notes?: string;
+}
+
+export interface EmergencyContact {
+  id: string;
+  name: string;
+  role: string; // e.g. "Bride's Brother", "Best Man", "Day Coordinator"
+  phone: string;
+  notes?: string;
+}
+
+export interface TippingEnvelopePlan {
+  id?: string;
+  vendorId?: string;
+  vendorName?: string;
+  category?: string;
+  suggestedTip?: number;
+  tipAmount: number;
+  gratuityIncludedInContract?: boolean;
+  assignedTo: string; // e.g. "Best Man", "Bride's Brother"
+  handedOut: boolean;
+  packed?: boolean;
+  notes?: string;
+}
+
+export interface DayOfStudioData {
+  sangeetPerformances: SangeetPerformance[];
+  mcPronunciations: McPronunciationEntry[];
+  photoShotList: PhotoShotItem[];
+  emergencyContacts: EmergencyContact[];
+  tippingEnvelopes: Record<string, TippingEnvelopePlan>;
+}
+
+export type OutfitStatus =
+  | 'idea'
+  | 'ordered'
+  | 'tailoring'
+  | 'shipped'
+  | 'alterations'
+  | 'packed';
+
+export interface OutfitTrousseauItem {
+  id: string;
+  wearer: 'Bride' | 'Groom' | 'Bride Parents' | 'Groom Parents' | 'Bridal Party';
+  eventName: string;
+  outfitTitle: string;
+  designerOrBoutique?: string;
+  origin: 'India' | 'USA' | 'Custom';
+  status: OutfitStatus;
+  jewelry?: string;
+  accessories?: string; // Dupatta, Safa, Kalgi, Footwear, Pins
+  notes?: string;
+  packed: boolean;
+}
+
+// -------------------------------------------------------------
 // VENUE DECISION & SITE TOUR ROUTE OPTIMIZER TYPES
 // -------------------------------------------------------------
 

@@ -1,6 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { db } from '@/lib/firebase';
 import { useWedding } from '@/lib/store';
 import {
   Sparkles,
@@ -13,15 +15,145 @@ import {
   Send,
   HelpCircle,
   Phone,
+  Lock,
+  Search,
+  Music,
+  Bus,
 } from 'lucide-react';
+
+interface PublicGuestDirectoryEntry {
+  id: string;
+  name: string;
+  adultsCount: number;
+  kidsCount: number;
+  invitedEventIds: string[];
+}
+
+interface PublicInviteDoc {
+  coupleTitle: string;
+  brideName: string;
+  groomName: string;
+  hashtag?: string;
+  story?: string;
+  weddingDate?: string;
+  startDate?: string;
+  endDate?: string;
+  venueName?: string;
+  city?: string;
+  events: {
+    id: string;
+    name: string;
+    type: string;
+    date: string;
+    startTime: string;
+    endTime: string;
+    muhuratTime?: string;
+    venueName: string;
+    venueAddress: string;
+    dressCode: string;
+    bannerGradient?: string;
+    description: string;
+  }[];
+  guestDirectory?: PublicGuestDirectoryEntry[];
+}
 
 export default function PublicWeddingInvitePage({
   params,
 }: {
   params: { slug: string };
 }) {
-  const { wedding, events, addGuest } = useWedding();
-  const [selectedEventId, setSelectedEventId] = useState<string>(events[0]?.id || '');
+  const { wedding: localWedding, events: localEvents, guests: localGuests, addGuest } = useWedding();
+  const [cloudInvite, setCloudInvite] = useState<PublicInviteDoc | null>(null);
+  const [guestLookupInput, setGuestLookupInput] = useState('');
+  const [matchedGuest, setMatchedGuest] = useState<PublicGuestDirectoryEntry | null>(null);
+  const [lookupError, setLookupError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      try {
+        if (db && params.slug) {
+          const snap = await getDoc(doc(db, 'public_invites', params.slug));
+          if (active && snap.exists()) {
+            setCloudInvite(snap.data() as PublicInviteDoc);
+          }
+        }
+      } catch {
+        // Fallback to local store when previewing
+      }
+    };
+    load();
+    return () => {
+      active = false;
+    };
+  }, [params.slug]);
+
+  const wedding = useMemo(() => {
+    if (cloudInvite && cloudInvite.brideName) {
+      return {
+        isConfigured: true,
+        brideName: cloudInvite.brideName,
+        groomName: cloudInvite.groomName,
+        hashtag: cloudInvite.hashtag || '',
+        story: cloudInvite.story || '',
+        startDate: cloudInvite.startDate || cloudInvite.weddingDate || '',
+        endDate: cloudInvite.endDate || cloudInvite.weddingDate || '',
+        venueName: cloudInvite.venueName || '',
+        city: cloudInvite.city || '',
+      };
+    }
+    return localWedding;
+  }, [cloudInvite, localWedding]);
+
+  const allEvents = useMemo(() => {
+    if (cloudInvite?.events?.length) return cloudInvite.events;
+    return localEvents;
+  }, [cloudInvite, localEvents]);
+
+  const guestDirectory: PublicGuestDirectoryEntry[] = useMemo(() => {
+    if (cloudInvite?.guestDirectory?.length) return cloudInvite.guestDirectory;
+    return localGuests.map((g) => ({
+      id: g.id,
+      name: g.name,
+      adultsCount: g.adultsCount,
+      kidsCount: g.kidsCount,
+      invitedEventIds: Object.keys(g.eventRsvps || {}),
+    }));
+  }, [cloudInvite, localGuests]);
+
+  // Event-Scoped Visibility: if guest unlocked their invite & has specific invited events, show ONLY those!
+  const events = useMemo(() => {
+    if (matchedGuest && matchedGuest.invitedEventIds.length > 0) {
+      const allowed = new Set(matchedGuest.invitedEventIds);
+      const scoped = allEvents.filter((ev) => allowed.has(ev.id));
+      if (scoped.length > 0) return scoped;
+    }
+    return allEvents;
+  }, [allEvents, matchedGuest]);
+
+  const handleGuestLookup = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = guestLookupInput.trim().toLowerCase();
+    if (!q) {
+      setMatchedGuest(null);
+      setLookupError('');
+      return;
+    }
+    const found = guestDirectory.find((g) => g.name.toLowerCase().includes(q));
+    if (found) {
+      setMatchedGuest(found);
+      setLookupError('');
+      setRsvpForm((prev) => ({
+        ...prev,
+        name: found.name,
+        adultsCount: found.adultsCount || 1,
+        kidsCount: found.kidsCount || 0,
+      }));
+    } else {
+      setMatchedGuest(null);
+      setLookupError('Name not found in pre-assigned list — you can still submit a general RSVP below.');
+    }
+  };
 
   // RSVP Form State
   const [rsvpSubmitted, setRsvpSubmitted] = useState(false);
@@ -33,30 +165,69 @@ export default function PublicWeddingInvitePage({
     kidsCount: 0,
     dietaryPreference: 'Strict Veg' as any,
     city: '',
+    needsPickup: false,
+    songRequest: '',
     notes: '',
-    attendingEvents: events.reduce((acc, ev) => ({ ...acc, [ev.id]: true }), {} as Record<string, boolean>),
+    attendingEvents: {} as Record<string, boolean>,
   });
 
-  const handleRsvpSubmit = (e: React.FormEvent) => {
+  const handleRsvpSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const eventRsvps: Record<string, any> = {};
     events.forEach((ev) => {
-      eventRsvps[ev.id] = rsvpForm.attendingEvents[ev.id] ? 'attending' : 'declined';
+      eventRsvps[ev.id] = (rsvpForm.attendingEvents[ev.id] ?? true) ? 'attending' : 'declined';
     });
 
-    addGuest({
-      name: rsvpForm.name,
-      phone: rsvpForm.phone,
-      side: rsvpForm.side,
-      familyGroup: `${rsvpForm.name}'s Family`,
-      adultsCount: rsvpForm.adultsCount,
-      kidsCount: rsvpForm.kidsCount,
-      dietaryPreference: rsvpForm.dietaryPreference,
-      city: rsvpForm.city || 'Guest City',
-      needsPickup: false,
-      notes: rsvpForm.notes,
-      eventRsvps,
-    });
+    const combinedNotes = [
+      rsvpForm.songRequest ? `Song Request: ${rsvpForm.songRequest}` : '',
+      rsvpForm.notes,
+    ]
+      .filter(Boolean)
+      .join(' | ');
+
+    // Persist to Firestore public_invites/{slug}/rsvps/{id} so remote guests save directly to the cloud
+    try {
+      if (db && params.slug) {
+        const rsvpId = matchedGuest?.id || `rsvp_${Date.now()}`;
+        await setDoc(
+          doc(db, 'public_invites', params.slug, 'rsvps', rsvpId),
+          {
+            guestId: matchedGuest?.id || null,
+            name: rsvpForm.name,
+            phone: rsvpForm.phone,
+            side: rsvpForm.side,
+            adultsCount: rsvpForm.adultsCount,
+            kidsCount: rsvpForm.kidsCount,
+            dietaryPreference: rsvpForm.dietaryPreference,
+            city: rsvpForm.city || '',
+            needsPickup: rsvpForm.needsPickup,
+            songRequest: rsvpForm.songRequest || '',
+            notes: combinedNotes,
+            eventRsvps,
+            submittedAt: new Date().toISOString(),
+          },
+          { merge: true }
+        );
+      }
+    } catch {
+      // Non-blocking fallback
+    }
+
+    if (localWedding?.isConfigured) {
+      addGuest({
+        name: rsvpForm.name,
+        phone: rsvpForm.phone,
+        side: rsvpForm.side,
+        familyGroup: `${rsvpForm.name}'s Family`,
+        adultsCount: rsvpForm.adultsCount,
+        kidsCount: rsvpForm.kidsCount,
+        dietaryPreference: rsvpForm.dietaryPreference,
+        city: rsvpForm.city || 'Guest City',
+        needsPickup: rsvpForm.needsPickup,
+        notes: combinedNotes,
+        eventRsvps,
+      });
+    }
 
     setRsvpSubmitted(true);
   };
@@ -182,9 +353,59 @@ export default function PublicWeddingInvitePage({
             </span>
             <h2 className="text-3xl font-bold font-serif text-stone-900">Wedding Itinerary</h2>
             <p className="text-xs text-stone-500 max-w-lg mx-auto">
-              Each ceremony carries timeless traditions, joyous music, and rich heritage. Please review timings and dress themes below.
+              Each ceremony carries timeless traditions, joyous music, and rich heritage. Enter your name below to view your personalized event invitation &amp; pre-fill your RSVP.
             </p>
           </div>
+
+          {/* Event-Scoped Personalized Guest Lookup */}
+          {guestDirectory.length > 0 && (
+            <form
+              onSubmit={handleGuestLookup}
+              className="max-w-xl mx-auto bg-white rounded-2xl border border-amber-200 p-4 shadow-sm space-y-2.5"
+            >
+              <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
+                <Lock className="w-3.5 h-3.5 text-amber-700" />
+                <span>Unlock Your Personalized Event Schedule</span>
+              </div>
+              <div className="flex gap-2">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={guestLookupInput}
+                    onChange={(e) => setGuestLookupInput(e.target.value)}
+                    placeholder="Enter your name (e.g. Aarav Shah)..."
+                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-stone-300 text-xs focus:outline-none focus:ring-2 focus:ring-rose-500"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold cursor-pointer"
+                >
+                  Find My Invite
+                </button>
+              </div>
+              {matchedGuest && (
+                <div className="flex items-center justify-between text-xs bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl px-3 py-2">
+                  <span>
+                    Welcome, <strong>{matchedGuest.name}</strong>! Showing your{' '}
+                    <strong>{events.length}</strong> invited celebration{events.length === 1 ? '' : 's'}.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMatchedGuest(null);
+                      setGuestLookupInput('');
+                    }}
+                    className="text-emerald-700 font-semibold underline"
+                  >
+                    Reset
+                  </button>
+                </div>
+              )}
+              {lookupError && <p className="text-[11px] text-amber-700">{lookupError}</p>}
+            </form>
+          )}
 
           <div className="space-y-6">
             {events.length === 0 ? (
@@ -201,7 +422,7 @@ export default function PublicWeddingInvitePage({
                   key={ev.id}
                   className="bg-white rounded-3xl border border-stone-200/80 shadow-md hover:shadow-xl transition-all overflow-hidden"
                 >
-                  <div className={`p-6 sm:p-8 bg-gradient-to-r ${ev.bannerGradient} text-white`}>
+                  <div className={`p-6 sm:p-8 bg-gradient-to-r ${ev.bannerGradient || 'from-rose-900 via-rose-800 to-amber-800'} text-white`}>
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                       <span className="text-xs font-bold uppercase tracking-wider px-3 py-1 rounded-full bg-white/20 backdrop-blur-md">
                         Ceremony {index + 1}: {ev.type.toUpperCase()}
@@ -429,6 +650,35 @@ export default function PublicWeddingInvitePage({
                     </div>
                   </div>
                 )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <label className="flex items-center gap-2.5 p-3 rounded-xl border border-stone-200 bg-stone-50 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={rsvpForm.needsPickup}
+                      onChange={(e) => setRsvpForm({ ...rsvpForm, needsPickup: e.target.checked })}
+                      className="rounded border-stone-300 text-rose-600 focus:ring-rose-500"
+                    />
+                    <span className="flex items-center gap-1.5 font-semibold text-stone-700">
+                      <Bus className="w-4 h-4 text-amber-700" />
+                      Need Hotel / Venue Shuttle
+                    </span>
+                  </label>
+
+                  <div>
+                    <label className="font-semibold text-stone-700 flex items-center gap-1 mb-1">
+                      <Music className="w-3.5 h-3.5 text-rose-600" />
+                      Dance Floor Song Request (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={rsvpForm.songRequest}
+                      onChange={(e) => setRsvpForm({ ...rsvpForm, songRequest: e.target.value })}
+                      placeholder="e.g. Kala Chashma / London Thumakda"
+                      className="w-full px-3.5 py-2 rounded-xl border border-stone-300 focus:outline-hidden focus:ring-2 focus:ring-rose-500"
+                    />
+                  </div>
+                </div>
 
                 <div>
                   <label className="font-semibold text-stone-700 block mb-1">

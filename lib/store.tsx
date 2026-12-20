@@ -22,6 +22,8 @@ import {
   ReceptionFloorPlan,
   ContractDocument,
   ContractCategory,
+  DayOfStudioData,
+  OutfitTrousseauItem,
 } from './types';
 import { uploadContractBinary, deleteContractBinary } from './contractVault';
 import {
@@ -47,6 +49,8 @@ interface WeddingContextType {
   vendors: Vendor[];
   shagunRecords: ShagunRecord[];
   contracts: ContractDocument[];
+  dayOfStudio: DayOfStudioData;
+  outfits: OutfitTrousseauItem[];
   rooms: RoomAllocation[];
   venues: VenueOption[];
   tourPlan: SiteTourDayPlan | null;
@@ -152,6 +156,12 @@ interface WeddingContextType {
   updateContract: (id: string, updated: Partial<Pick<ContractDocument, 'title' | 'category' | 'notes' | 'linkedType' | 'linkedId' | 'linkedName'>>) => void;
   deleteContract: (id: string) => Promise<void>;
 
+  // Day-Of Studio & Outfits Trousseau
+  updateDayOfStudio: (patch: Partial<DayOfStudioData>) => void;
+  addOutfit: (item: Omit<OutfitTrousseauItem, 'id'>) => void;
+  updateOutfit: (id: string, updated: Partial<OutfitTrousseauItem>) => void;
+  deleteOutfit: (id: string) => void;
+
   // Shagun
   addShagunRecord: (record: Omit<ShagunRecord, 'id' | 'weddingId'>) => void;
   updateShagunRecord: (id: string, record: Partial<ShagunRecord>) => void;
@@ -223,7 +233,17 @@ const STORAGE_KEYS = {
   GUEST_GROUPS: 'shaadi_v5_custom_guest_groups',
   SEATING_PLAN: 'shaadi_v5_seating_plan',
   CONTRACTS: 'shaadi_v5_contracts',
+  DAY_OF_STUDIO: 'shaadi_v5_day_of_studio',
+  OUTFITS: 'shaadi_v5_outfits',
   LAST_UID: 'vivaah_last_signed_in_uid',
+};
+
+const EMPTY_DAY_OF_STUDIO: DayOfStudioData = {
+  sangeetPerformances: [],
+  mcPronunciations: [],
+  photoShotList: [],
+  emergencyContacts: [],
+  tippingEnvelopes: {},
 };
 
 interface PrivateFinancialsDoc {
@@ -514,6 +534,8 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [vendors, setVendors] = useState<Vendor[]>(initialVendors);
   const [shagunRecords, setShagunRecords] = useState<ShagunRecord[]>(initialShagunRecords);
   const [contracts, setContracts] = useState<ContractDocument[]>([]);
+  const [dayOfStudio, setDayOfStudio] = useState<DayOfStudioData>(EMPTY_DAY_OF_STUDIO);
+  const [outfits, setOutfits] = useState<OutfitTrousseauItem[]>([]);
   const [rooms, setRooms] = useState<RoomAllocation[]>(initialRooms);
   const [venues, setVenues] = useState<VenueOption[]>(initialVenues);
   const [tourPlan, setTourPlan] = useState<SiteTourDayPlan | null>(initialTourPlan);
@@ -599,6 +621,10 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (savedSeatingPlan) setSeatingPlan(JSON.parse(savedSeatingPlan));
       const savedContracts = localStorage.getItem(STORAGE_KEYS.CONTRACTS);
       if (savedContracts) setContracts(JSON.parse(savedContracts));
+      const savedDayOf = localStorage.getItem(STORAGE_KEYS.DAY_OF_STUDIO);
+      if (savedDayOf) setDayOfStudio({ ...EMPTY_DAY_OF_STUDIO, ...JSON.parse(savedDayOf) });
+      const savedOutfits = localStorage.getItem(STORAGE_KEYS.OUTFITS);
+      if (savedOutfits) setOutfits(JSON.parse(savedOutfits));
       const savedScenarioVenue = localStorage.getItem('shaadi_scenario_selected_venue_id');
       const savedScenarioVendors = localStorage.getItem('shaadi_scenario_included_vendors');
       if (savedScenarioVenue !== null || savedScenarioVendors !== null) {
@@ -720,6 +746,18 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setContracts(remoteData.contracts);
     }
 
+    if (remoteData.dayOfStudio && typeof remoteData.dayOfStudio === 'object') {
+      const mergedDayOf: DayOfStudioData = {
+        ...EMPTY_DAY_OF_STUDIO,
+        ...remoteData.dayOfStudio,
+        ...(isViewer ? { tippingEnvelopes: {} } : {}),
+      };
+      setDayOfStudio(mergedDayOf);
+    }
+    if (Array.isArray(remoteData.outfits)) {
+      setOutfits(remoteData.outfits);
+    }
+
     if (remoteData.tourPlan !== undefined) setTourPlan(remoteData.tourPlan);
     if (remoteData.officialSangeetVenue !== undefined) setOfficialSangeetVenueState(remoteData.officialSangeetVenue);
     if (Array.isArray(remoteData.collaborators)) setCollaborators(remoteData.collaborators);
@@ -828,6 +866,8 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setVendors([]);
         setShagunRecords([]);
         setContracts([]);
+        setDayOfStudio(EMPTY_DAY_OF_STUDIO);
+        setOutfits([]);
         setRooms([]);
         setVenues([]);
         setTourPlan(null);
@@ -1217,6 +1257,8 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       localStorage.setItem(STORAGE_KEYS.VENDORS, JSON.stringify(vendors));
       localStorage.setItem(STORAGE_KEYS.SHAGUN, JSON.stringify(shagunRecords));
       localStorage.setItem(STORAGE_KEYS.CONTRACTS, JSON.stringify(contracts));
+      localStorage.setItem(STORAGE_KEYS.DAY_OF_STUDIO, JSON.stringify(dayOfStudio));
+      localStorage.setItem(STORAGE_KEYS.OUTFITS, JSON.stringify(outfits));
       localStorage.setItem(STORAGE_KEYS.ROOMS, JSON.stringify(rooms));
       localStorage.setItem(STORAGE_KEYS.VENUES, JSON.stringify(venues));
       if (tourPlan) {
@@ -1277,6 +1319,8 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
             vendors: sanitizeVendorsForSharedDoc(vendors),
             shagunRecords: [],
             rooms,
+            dayOfStudio: { ...dayOfStudio, tippingEnvelopes: {} },
+            outfits,
             venues: sanitizeVenuesForSharedDoc(venues),
             tourPlan,
             officialSangeetVenue,
@@ -1321,6 +1365,8 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
             vendors,
             shagunRecords,
             contracts,
+            dayOfStudio,
+            outfits,
             rooms,
             venues,
             tourPlan,
@@ -1390,6 +1436,85 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
           );
         }
 
+        // Mirror non-PII Reception Table Lookup (`public_seating/{slug}`) & Event-Scoped Invite (`public_invites/{slug}`)
+        if (wedding?.slug) {
+          const coupleTitle =
+            wedding.brideName && wedding.groomName
+              ? `${wedding.brideName} & ${wedding.groomName}`
+              : 'Our Wedding';
+
+          const guestNameById: Record<string, string> = {};
+          guests.forEach((g) => {
+            guestNameById[g.id] = g.name;
+          });
+
+          const publicSeatingPayload = JSON.parse(
+            JSON.stringify({
+              coupleTitle,
+              weddingDate: wedding.startDate || '',
+              city: wedding.city || '',
+              tables: (seatingPlan?.tables || []).map((t) => ({
+                id: t.id,
+                label: t.label,
+                zone: t.zone,
+                guestNames: (t.assignedGuestIds || [])
+                  .map((gid) => guestNameById[gid])
+                  .filter(Boolean),
+              })),
+              updatedAt: nowIso,
+            })
+          );
+          writePromises.push(
+            setDoc(
+              doc(firestore, 'public_seating', wedding.slug),
+              publicSeatingPayload,
+              { merge: true }
+            ).catch(() => {})
+          );
+
+          const publicInvitePayload = JSON.parse(
+            JSON.stringify({
+              coupleTitle,
+              brideName: wedding.brideName || '',
+              groomName: wedding.groomName || '',
+              hashtag: wedding.hashtag || '',
+              story: wedding.story || '',
+              weddingDate: wedding.startDate || '',
+              venueName: wedding.venueName || '',
+              startDate: wedding.startDate || '',
+              endDate: wedding.endDate || '',
+              city: wedding.city || '',
+              events: events.map((ev) => ({
+                id: ev.id,
+                name: ev.name,
+                type: ev.type,
+                date: ev.date || '',
+                startTime: ev.startTime || '',
+                endTime: ev.endTime || '',
+                venueName: ev.venueName || '',
+                venueAddress: ev.venueAddress || '',
+                dressCode: ev.dressCode || '',
+                description: ev.description || '',
+              })),
+              guestDirectory: guests.map((g) => ({
+                id: g.id,
+                name: g.name,
+                adultsCount: g.adultsCount,
+                kidsCount: g.kidsCount,
+                invitedEventIds: Object.keys(g.eventRsvps || {}),
+              })),
+              updatedAt: nowIso,
+            })
+          );
+          writePromises.push(
+            setDoc(
+              doc(firestore, 'public_invites', wedding.slug),
+              publicInvitePayload,
+              { merge: true }
+            ).catch(() => {})
+          );
+        }
+
         Promise.all(writePromises)
           .then(() => {
             setIsCloudSynced(true);
@@ -1429,6 +1554,8 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     vendors,
     shagunRecords,
     contracts,
+    dayOfStudio,
+    outfits,
     rooms,
     venues,
     tourPlan,
@@ -1492,6 +1619,8 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         vendors,
         shagunRecords,
         contracts,
+        dayOfStudio,
+        outfits,
         rooms,
         venues,
         tourPlan,
@@ -2267,6 +2396,25 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         userUid: user?.uid || null,
       });
     }
+  };
+
+  const updateDayOfStudio = (patch: Partial<DayOfStudioData>) => {
+    setDayOfStudio((prev) => ({ ...prev, ...patch }));
+  };
+
+  const addOutfit = (item: Omit<OutfitTrousseauItem, 'id'>) => {
+    setOutfits((prev) => [
+      ...prev,
+      { ...item, id: `out-${Date.now()}-${Math.random().toString(36).slice(2, 5)}` },
+    ]);
+  };
+
+  const updateOutfit = (id: string, updated: Partial<OutfitTrousseauItem>) => {
+    setOutfits((prev) => prev.map((o) => (o.id === id ? { ...o, ...updated } : o)));
+  };
+
+  const deleteOutfit = (id: string) => {
+    setOutfits((prev) => prev.filter((o) => o.id !== id));
   };
 
   const addShagunRecord = (recordData: Omit<ShagunRecord, 'id' | 'weddingId'>) => {
@@ -3078,6 +3226,8 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         vendors,
         shagunRecords,
         contracts,
+        dayOfStudio,
+        outfits,
         rooms,
         venues,
         tourPlan,
@@ -3133,6 +3283,10 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         uploadContract,
         updateContract,
         deleteContract,
+        updateDayOfStudio,
+        addOutfit,
+        updateOutfit,
+        deleteOutfit,
         addShagunRecord,
         updateShagunRecord,
         deleteShagunRecord,
