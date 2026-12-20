@@ -1803,11 +1803,10 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     };
 
     if (target.type === 'budget') {
-      let linkedVendorId: string | undefined;
+      const linkedVendorId = budgetItems.find((b) => b.id === target.id)?.vendorId;
       setBudgetItems((prev) =>
         prev.map((b) => {
           if (b.id !== target.id) return b;
-          linkedVendorId = b.vendorId;
           const currentInsts = b.installments || [];
           const updatedInsts = [...currentInsts, newInstallment];
           const newPaid = updatedInsts.reduce((acc, inst) => acc + (Number(inst.amount) || 0), 0);
@@ -2050,11 +2049,10 @@ export const WeddingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     installmentId: string
   ) => {
     if (target.type === 'budget') {
-      let linkedVendorId: string | undefined;
+      const linkedVendorId = budgetItems.find((b) => b.id === target.id)?.vendorId;
       setBudgetItems((prev) =>
         prev.map((b) => {
           if (b.id !== target.id) return b;
-          linkedVendorId = b.vendorId;
           const updatedInsts = (b.installments || []).filter((i) => i.id !== installmentId);
           const newPaid = updatedInsts.reduce((acc, inst) => acc + (Number(inst.amount) || 0), 0);
           const newStatus: BudgetItem['status'] =
